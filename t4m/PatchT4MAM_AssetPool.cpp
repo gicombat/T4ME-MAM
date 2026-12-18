@@ -255,7 +255,7 @@ namespace T4_Reconstructed
 					const char* name   = DB_XAssetGetNameHandlers[type](&e->asset.header);
 					int         len    = (int)strlen(name) + 1;
 					int         handle = (int)SL_GetStringOfSize((scriptInstance_t)0, name, 4, (unsigned int)len);
-					const char* nameRef = handle ? ((char*)gScrMemTreePub->mt_buffer + handle * 0xC + 4) : nullptr;
+					const char* nameRef = handle ? (T4M::MT_NodePtr(0, handle) + 4) : nullptr;
 					DB_XAssetSetNameHandlers[type](&e->asset.header, nameRef);
 					link = &e->nextHash;               // keep
 				}

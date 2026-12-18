@@ -80,8 +80,8 @@ static_assert(NEW_MAX_ACTORS    <= 127, "count bounds are imm8 + signed jcc; see
 static_assert(NEW_MAX_SENTIENTS <= 127, "same cliff applies to the sentient bounds");
 static_assert(NEW_MAX_ACTORS    >= VANILLA_MAX_ACTORS, "shrinking below vanilla is not supported");
 
-// The snapshot actor index is 6 bits wide after phase 4 (MSG_Write/ReadBits at
-// 0x67ADC1 / 0x64BB77). Going past 64 needs 7 bits and a matching pair of patches.
+// The snapshot actor index is 6 bits wide after phase 4 (written at 0x67ADC1 and
+// 0x67ADF0, read at 0x64BB77). Going past 64 needs 7 bits at all three sites.
 static_assert(NEW_MAX_ACTORS <= 64, "the snapshot actor index is 6 bits; see plan_increase_ai_limit.md phase 4");
 
 // The vanilla snapshot_t layout, restated as arithmetic so a typo cannot pass unnoticed.
@@ -398,11 +398,14 @@ namespace T4M
 
 		// --- phase 4: snapshot actor index 5 -> 6 bits --------------------
 		// Both sides must move together or the whole bitstream desynchronises; they
-		// are in the same all-or-nothing batch as everything else here. Not to be
-		// confused with 0x67ADF0, also "push 5", which is MSG_WriteDeltaStruct's
-		// field-index width (ceil(log2(29 fields))).
-		{ "aiNet_WriteIndexBits_67ADC1",  1, 1, 5, 6 },
-		{ "aiNet_ReadIndexBits_64BB77",   1, 1, 5, 6 },
+		// are in the same all-or-nothing batch as everything else here. The server
+		// writes the index twice: inline for a removed actor (0x67ADC1), and through
+		// MSG_WriteDeltaStruct's indexBits for a changed one (0x67ADF0, pushed before
+		// numFields 0x1D; the field-index width is computed inside with bsr). The
+		// client reads it once (0x64BB77). Missing 0x67ADF0 desynced coop clients.
+		{ "aiNet_WriteIndexBits_67ADC1",       1, 1, 5, 6 },
+		{ "aiNet_WriteDeltaIndexBits_67ADF0",  1, 1, 5, 6 },
+		{ "aiNet_ReadIndexBits_64BB77",        1, 1, 5, 6 },
 
 		// --- AI event listener count ------------------------------------
 		// Actor_EventListener_Add refuses a new listener past this and raises a script

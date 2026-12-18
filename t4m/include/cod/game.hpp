@@ -128,13 +128,14 @@ namespace T4
 	namespace game   // *_GetMethod are T4::game per the namespace convention (call sites use T4::game::)
 	{
 		// (AddFunction / EmitMethod already live as symbol<> in cscr_compiler.hpp — do NOT redeclare.)
-		WEAK engine::symbol<int(const char**)> Player_GetMethod{ "Player_GetMethod" };
-		WEAK engine::symbol<int(const char**)> ScriptEnt_GetMethod{ "ScriptEnt_GetMethod" };
-		WEAK engine::symbol<int(const char**)> ScriptVehicle_GetMethod{ "ScriptVehicle_GetMethod" };
-		WEAK engine::symbol<int(const char**)> HudElem_GetMethod{ "HudElem_GetMethod" };
-		WEAK engine::symbol<int(const char**)> Helicopter_GetMethod{ "Helicopter_GetMethod" };
-		WEAK engine::symbol<int(const char**)> Actor_GetMethod{ "Actor_GetMethod" };
-		WEAK engine::symbol<int(const char**, int*)> BuiltIn_GetMethod{ "BuiltIn_GetMethod" };
+		// Named after the method table each one reads (CoD4's names had been given in CoD4's order). Scr_GetMethod 0x530630 asks them in this order.
+		WEAK engine::symbol<int(const char**)> Actor_GetMethod{ "Actor_GetMethod" };                 // 0x4DEEA0: startscriptedanim... (107)
+		WEAK engine::symbol<int(const char**)> Sentient_GetMethod{ "Sentient_GetMethod" };           // 0x567680: getenemysqdist... (5)
+		WEAK engine::symbol<int(const char**)> Player_GetMethod{ "Player_GetMethod" };               // 0x4F3920: giveweapon...
+		WEAK engine::symbol<int(const char**)> ScriptEnt_GetMethod{ "ScriptEnt_GetMethod" };         // 0x532BA0: moveto...
+		WEAK engine::symbol<int(const char**)> ScriptVehicle_GetMethod{ "ScriptVehicle_GetMethod" }; // 0x541F80: attachpath...
+		WEAK engine::symbol<int(const char**)> HudElem_GetMethod{ "HudElem_GetMethod" };             // 0x4FC320: settext...
+		WEAK engine::symbol<int(const char**, int*)> BuiltIn_GetMethod{ "BuiltIn_GetMethod" };       // 0x5305B0: animscripted...
 	}
 }
 
@@ -178,5 +179,32 @@ namespace T4M
 		T4::engine::p_PM_Weapon_Tick_OffhandInit_Stub = (void*)T4M::GetAddress("PM_Weapon_Tick_OffhandInit_Stub");
 		T4::engine::p_PM_Weapon_Tick_Offhand_Stub = (void*)T4M::GetAddress("PM_Weapon_Tick_Offhand_Stub");
 		T4::engine::p_FS_AddUserMapDir = (void*)T4M::GetAddress("FS_AddUserMapDir");
+
+		// RB_TessXModelRigid (PatchT4MAM_RigidWetness.cpp)
+		T4::engine::p_Com_FormatMsg = (void*)T4M::GetAddress("Com_FormatMsg");
+		T4::engine::p_fprintf = (void*)T4M::GetAddress("fprintf");
+		T4::engine::p_fflush = (void*)T4M::GetAddress("fflush");
+		T4::engine::p_R_SetGameTime = (void*)T4M::GetAddress("R_SetGameTime");
+		T4::engine::p_R_SetPassPixelShaderStableArguments = (void*)T4M::GetAddress("R_SetPassPixelShaderStableArguments");
+		T4::engine::p_R_SetupPassVertexShaderArgs = (void*)T4M::GetAddress("R_SetupPassVertexShaderArgs");
+		T4::engine::p_R_UpdateVertexDecl = (void*)T4M::GetAddress("R_UpdateVertexDecl");
+		T4::engine::p_R_ChangeDepthRange = (void*)T4M::GetAddress("R_ChangeDepthRange");
+		T4::engine::p_R_SetupPassCriticalPixelShaderArgs = (void*)T4M::GetAddress("R_SetupPassCriticalPixelShaderArgs");
+		T4::engine::p_R_SetupPassPerObjectArgs = (void*)T4M::GetAddress("R_SetupPassPerObjectArgs");
+		T4::engine::p_R_SetPassShaderObjectArguments = (void*)T4M::GetAddress("R_SetPassShaderObjectArguments");
+		T4::engine::p_R_DrawXModelRigidSurfLit = (void*)T4M::GetAddress("R_DrawXModelRigidSurfLit");
+		T4::engine::p_R_DrawXModelRigidSurfCamera = (void*)T4M::GetAddress("R_DrawXModelRigidSurfCamera");
+		T4::engine::p_R_DrawXModelRigidSurf = (void*)T4M::GetAddress("R_DrawXModelRigidSurf");
+		T4::engine::p_R_HW_SetViewport = (void*)T4M::GetAddress("R_HW_SetViewport");
+		T4::engine::a_r_logFile = (void*)T4M::GetAddress("r_logFile");
+		T4::engine::a_r_logFileGlob = (void*)T4M::GetAddress("r_logFileGlob");
+		T4::engine::a_s_manualObjectPlacement = (void*)T4M::GetAddress("s_manualObjectPlacement");
+		T4::engine::a_r_swrk_override_enable = (void*)T4M::GetAddress("r_swrk_override_enable");
+		T4::engine::a_r_swrk_override_characterCharredAmount = (void*)T4M::GetAddress("r_swrk_override_characterCharredAmount");
+		T4::engine::a_r_swrk_override_wetness = (void*)T4M::GetAddress("r_swrk_override_wetness");
+		T4::engine::a_r_burnedDestructibleColor = (void*)T4M::GetAddress("r_burnedDestructibleColor");
+		T4::engine::a_sc_enable = (void*)T4M::GetAddress("sc_enable");
+		T4::engine::a_rgp_whiteImage = (void*)T4M::GetAddress("rgp_whiteImage");
+		T4::engine::a_gfxRenderTargets_dynamicShadowsImage = (void*)T4M::GetAddress("gfxRenderTargets_dynamicShadowsImage");
 	}
 }

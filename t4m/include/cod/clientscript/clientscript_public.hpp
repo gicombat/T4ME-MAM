@@ -2284,6 +2284,7 @@ namespace T4
 		WEAK symbol<scrMemTreeGlob_t> gScrMemTreeGlob{ "gScrMemTreeGlob" };
 		WEAK symbol<int> gScrExecuteTime{ "gScrExecuteTime" };
 		WEAK symbol<char> g_EndPos{ "g_EndPos" };
+		// Vanilla table only: relocated to 65 536 entries at init by PatchT4MAM_ScriptStrings.cpp.
 		WEAK symbol<scrStringGlob_t> gScrStringGlob{ "gScrStringGlob" };
 		WEAK symbol<scrParserGlob_t> gScrParserGlob{ "gScrParserGlob" };
 		WEAK symbol<scrParserPub_t> gScrParserPub{ "gScrParserPub" };

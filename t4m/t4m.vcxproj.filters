@@ -60,7 +60,22 @@
     <ClCompile Include="PatchT4MAM_LowReady.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="PatchT4MAM_ActorModelDiag.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="PatchT4MAM_WeaponAltMode.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="PatchT4MAM_Reload.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="PatchT4MAM_AnimVariants.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="PatchT4MAM_ClipHideTags.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="PatchT4MAM_FxViewModel.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="PatchT4FileDebug.cpp">
@@ -96,10 +111,37 @@
     <ClCompile Include="PatchT4MAM_ScriptStrings.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="PatchT4MAM_ScriptPrecache.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="PatchT4MAM_ModArena.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="PatchT4MAM_UseRadius.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="PatchT4MAM_AnimCmdNet.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="PatchT4MAM_WeaponSling.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="PatchT4MAM_DObjPose.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="PatchT4MAM_ViewWatch.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="PatchT4MAM_ThirdPerson.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="PatchT4MAM_StaticModelLimit.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="PatchT4MAM_BoneLimit.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="PatchT4MAM_RigidWetness.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="PatchT4MAM_HandIK.cpp">
@@ -256,6 +298,9 @@
       <Filter>cod</Filter>
     </ClInclude>
     <ClInclude Include="include\cod\fs.hpp">
+      <Filter>cod</Filter>
+    </ClInclude>
+    <ClInclude Include="include\cod\ui.hpp">
       <Filter>cod</Filter>
     </ClInclude>
     <ClInclude Include="include\cod\enums.hpp">

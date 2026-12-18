@@ -29,6 +29,7 @@ namespace T4
 		// sub_7AFF40 — CRT memset. Used by reconstructions that must reproduce
 		// the vanilla call sequence rather than emit their own inlined clear.
 		WEAK symbol<void*(void* dst, int c, size_t n)>Mem_Memset{ "Mem_Memset" };
+		WEAK symbol<void*(void* dst, const void* src, size_t n)>Sys_MemCpy{ "Sys_MemCpy" };
 
 		// --- AI limit phase 8.2 (math / CRT) ------------------------------
 		// WaW sub_7E137E — CRT __libm_sse2_atan2: usercall(y@xmm0, x@xmm1) -> double@xmm0.
@@ -62,6 +63,26 @@ namespace T4
 
 		// CRT strtok (sub_7ABF70) — vanilla's own copy: its static cursor must be the one vanilla uses.
 		WEAK symbol<char*(char* str, const char* delim)> crt_strtok{ "crt_strtok" };
+
+		// CRT _stricmp (sub_7AB8FE).
+		WEAK symbol<int(const char* s1, const char* s2)> crt_stricmp{ "crt_stricmp" };
+
+		// WaW sub_5F69E0 — usercall(s0@edx, s1, n@eax) -> eax, 0 = equal ; caller cleans 4.
+		inline int I_strnicmp(const char* s0, const char* s1, int n)
+		{
+			static void* fn = reinterpret_cast<void*>(T4M::GetAddress("Q_stricmpn"));
+			int result;
+			__asm
+			{
+				push s1
+				mov  edx, s0
+				mov  eax, n
+				call fn
+				add  esp, 4
+				mov  result, eax
+			}
+			return result;
+		}
 
 		// sub_401060 — cdecl(float) -> st0 ; fsqrt.
 		WEAK symbol<float(float x)> I_sqrt{ "I_sqrt" };
@@ -117,6 +138,35 @@ namespace T4
 				mov  esi, v
 				call fn
 			}
+		}
+
+		// WaW sub_5DF0C0 — usercall(v@esi, out@edi) -> void ; writes out[0..1] only.
+		inline void Vec2NormalizeTo(const float* v, float* out)
+		{
+			static void* fn = reinterpret_cast<void*>(T4M::GetAddress("Vec2NormalizeTo"));
+			__asm
+			{
+				mov  esi, v
+				mov  edi, out
+				call fn
+			}
+		}
+
+		// WaW sub_592140 — usercall(extents@eax, mins@edx, maxs@edi, fraction@xmm5) -> eax ; nonzero = box missed.
+		inline int CM_TraceBox(const TraceExtents* extents, const float* mins, const float* maxs, float fraction)
+		{
+			static void* fn = reinterpret_cast<void*>(T4M::GetAddress("CM_TraceBox"));
+			int result;
+			__asm
+			{
+				mov   eax, extents
+				mov   edx, mins
+				mov   edi, maxs
+				movss xmm5, fraction
+				call  fn
+				mov   result, eax
+			}
+			return result;
 		}
 
 		// sub_5FE8C0 — CoD4 Sys_Error: fatal popup, does not return.

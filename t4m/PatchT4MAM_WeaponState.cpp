@@ -1402,7 +1402,7 @@ void T4M::EnterLowReadyStart(playerState_s* ps)
 {
     const WeaponDef* w = GetWeaponDef(ps->weapon);
     ps->weaponstate = T4::engine::WEAPON_LOWREADY_START;
-    ps->weaponTime = w->iLowReadyInTime;
+    ps->weaponTime = T4M::WeaponDef_HasT4MFields(w) ? w->iLowReadyInTime : 200;   // ApplyLowReadyDefaults
     ps->weaponDelay = 0;
     if (ps->pm_type < 8) 
     {
@@ -1415,7 +1415,7 @@ void T4M::EnterLowReadyEnd(playerState_s* ps)
 {
     const WeaponDef* w = GetWeaponDef(ps->weapon);
     ps->weaponstate = T4::engine::WEAPON_LOWREADY_END;
-    ps->weaponTime = w->iLowReadyOutTime;
+    ps->weaponTime = T4M::WeaponDef_HasT4MFields(w) ? w->iLowReadyOutTime : 200;   // ApplyLowReadyDefaults
     ps->weaponDelay = 0;
     if (ps->pm_type < 8) 
     {
@@ -1477,7 +1477,7 @@ void T4M::PM_Weapon_LowReady_Start(playerState_s* ps)
 {
     const WeaponDef* w = GetWeaponDef(ps->weapon);
     ps->weaponstate = T4::engine::WEAPON_LOWREADY_LOOP;
-    ps->weaponTime = w->iLowReadyLoopTime;   // 0 = infinite (LOOP case is no-op)
+    ps->weaponTime = T4M::WeaponDef_HasT4MFields(w) ? w->iLowReadyLoopTime : 0;   // 0 = infinite (LOOP case is no-op)
     ps->weaponDelay = 0;
     if (ps->pm_type < 8) 
     {
@@ -2123,22 +2123,23 @@ extern "C" void T4_Reconstructed::CG_ApplyViewmodelMoveOfs(void* cg, float* outO
         static int   s_inLR       = 0;
         static DWORD s_tweenStart = 0;
         static int   s_tweenDur   = 1;
+        const bool   lowReadyPull = lowReadyRange && T4M::WeaponDef_HasT4MFields(wd);
 
-        if (lowReadyRange) 
+        if (lowReadyPull)
         {
-            if (!s_inLR) 
+            if (!s_inLR)
             {
                 s_tweenStart = GetTickCount();
                 s_tweenDur   = (wd->iLowReadyInTime > 0) ? wd->iLowReadyInTime : 1;
                 s_inLR = 1;
             }
-        } 
-        else 
+        }
+        else
         {
             s_inLR = 0;
         }
 
-        if (lowReadyRange) 
+        if (lowReadyPull)
         {
             DWORD elapsed = GetTickCount() - s_tweenStart;
             float t_lr = (float)elapsed / (float)s_tweenDur;
@@ -2340,26 +2341,26 @@ extern "C" void T4_Reconstructed::CG_ApplyViewmodelRotOfs(void* cg, float* outRo
     }
     // T4M LOWREADY pose pull (states 0x1F..0x21) — client-side ramp tween.
     {
-        bool lowReadyRange = (weaponState >= 0x1F && weaponState <= 0x21);
+        bool lowReadyRange = (weaponState >= 0x1F && weaponState <= 0x21) && T4M::WeaponDef_HasT4MFields(wd);
         static int   s_inLR       = 0;
         static DWORD s_tweenStart = 0;
         static int   s_tweenDur   = 1;
 
-        if (lowReadyRange) 
+        if (lowReadyRange)
         {
-            if (!s_inLR) 
+            if (!s_inLR)
             {
                 s_tweenStart = GetTickCount();
                 s_tweenDur   = (wd->iLowReadyInTime > 0) ? wd->iLowReadyInTime : 1;
                 s_inLR = 1;
             }
-        } 
-        else 
+        }
+        else
         {
             s_inLR = 0;
         }
 
-        if (lowReadyRange) 
+        if (lowReadyRange)
         {
             DWORD elapsed = GetTickCount() - s_tweenStart;
             float t_lr = (float)elapsed / (float)s_tweenDur;

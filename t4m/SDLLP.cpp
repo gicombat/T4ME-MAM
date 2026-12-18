@@ -43,6 +43,7 @@ public:
 //	Class variable declarations
 // --------------------------------------+
 std::map<std::string, HINSTANCE> SDLLP::mLibraries;
+static DWORD s_loadError = 0;
 
 // Load necessary library
 // --------------------------------------+
@@ -57,6 +58,7 @@ bool SDLLP::LoadLibrary(const char* library)
 	strcat_s(mPath, library);
 
 	mLibraries[library] = ::LoadLibraryA(mPath);
+	s_loadError = mLibraries[library] ? 0 : GetLastError();
 
 	if (!IsLibraryLoaded(library)) Log("[SDLLP] Unable to load library '%s'.", library);
 	return IsLibraryLoaded(library);
@@ -87,9 +89,29 @@ FARPROC SDLLP::GetExport(const char* function, const char* library)
 
 	if (!IsLibraryLoaded(library)) LoadLibrary(library);
 
-	FARPROC address = GetProcAddress(mLibraries[library], function);
+	FARPROC address = IsLibraryLoaded(library) ? GetProcAddress(mLibraries[library], function) : nullptr;
 
-	if (!address) Log("[SDLLP] Unable to load export '%s' from library '%s'.", function, library);
+	if (!address)
+	{
+		// sp_tool.exe (Connect Paths, 2026-11-18): the system d3d9.dll did not load and the proxy jumped to 0. One retry,
+		// then the Windows error instead of a null jump.
+		Log("[SDLLP] Unable to load export '%s' from library '%s'.", function, library);
+		DWORD first = s_loadError;
+		Sleep(250);
+		if (LoadLibrary(library))
+			address = GetProcAddress(mLibraries[library], function);
+		if (!address)
+		{
+			char exe[MAX_PATH] = {};
+			GetModuleFileNameA(nullptr, exe, MAX_PATH);
+			char msg[1024];
+			sprintf_s(msg, "T4M d3d9.dll proxy: %s not found in the system %s (Windows error %lu, retry %lu).\n%s\n\n"
+				"Retry, or move T4M's d3d9.dll out of the game folder while this tool runs.",
+				function, library, first, s_loadError, exe);
+			MessageBoxA(nullptr, msg, "T4M", MB_OK | MB_ICONERROR);
+			ExitProcess(1);
+		}
+	}
 	return address;
 }
 

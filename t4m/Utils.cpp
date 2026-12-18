@@ -34,10 +34,11 @@ const char* va(const char* string, ...)
 	int length = vsnprintf(&buffer[thisBuffer * BUFFER_LENGTH], BUFFER_LENGTH, string, ap);
 	va_end(ap);
 
-	if (length >= BUFFER_LENGTH)
+	// truncated like the engine's va(), and the caller named: exit(1) here quit the game mid-level
+	if (length < 0 || length >= BUFFER_LENGTH)
 	{
-		T4::engine::Com_Printf(0, "ERROR: Attempted to overrun string in call to va()!");
-		exit(1);
+		T4::engine::Com_Printf(0, "^3WARNING: va() output truncated to %i chars, format \"%.200s\"\n", BUFFER_LENGTH - 1,
+			string);
 	}
 
 	buffer[(thisBuffer * BUFFER_LENGTH) + BUFFER_LENGTH - 1] = '\0';
@@ -64,10 +65,10 @@ const wchar_t* va(const wchar_t* string, ...)
 	int length = vswprintf(&buffer[thisBuffer * BUFFER_LENGTH], BUFFER_LENGTH, string, ap);
 	va_end(ap);
 
-	if (length >= BUFFER_LENGTH)
+	if (length < 0 || length >= BUFFER_LENGTH)
 	{
-		T4::engine::Com_Printf(0, "ERROR: Attempted to overrun string in call to va()!");
-		exit(1);
+		T4::engine::Com_Printf(0, "^3WARNING: va() (wide) output truncated to %i chars, format \"%.200ls\"\n",
+			BUFFER_LENGTH - 1, string);
 	}
 
 	buffer[(thisBuffer * BUFFER_LENGTH) + BUFFER_LENGTH - 1] = '\0';

@@ -18,6 +18,8 @@
 
 #include "MemoryMgr.h"
 
+#include <share.h>
+
 dvar_t* developer_funcdump;
 
 // COD5R HUD stuff
@@ -138,8 +140,7 @@ namespace T4M
 	{
 		// 0x3702390 holds gScrMemTreePub.mt_buffer (a pointer to the string buffer);
 		// must deref it — the old &(&local)[...] read the stack (bug).
-		DWORD* mt_buffer = (DWORD*)T4::engine::gScrMemTreePub->mt_buffer;
-		return (RefString*)&mt_buffer[3 * stringValue + 1];
+		return (RefString*)(T4M::MT_NodePtr(0, stringValue) + 4);
 	}
 
 	char* __cdecl SL_ConvertToString(unsigned int stringValue, scriptInstance_t inst)
@@ -205,24 +206,25 @@ namespace T4M
 		// also aids and again do not care. #3
 		int function;
 
+		// vanilla 0x530630's order: actor, sentient, player, script entity, vehicle, hud element, then the common methods
 		*type = 0;
-		function = T4::game::Player_GetMethod(pName);
+		function = T4::game::Actor_GetMethod(pName);
 
 		if (!function)
 		{
-			function = T4::game::ScriptEnt_GetMethod(pName);
+			function = T4::game::Sentient_GetMethod(pName);
 			if (!function)
 			{
-				function = T4::game::ScriptVehicle_GetMethod(pName);
+				function = T4::game::Player_GetMethod(pName);
 				if (!function)
 				{
-					function = T4::game::HudElem_GetMethod(pName);
+					function = T4::game::ScriptEnt_GetMethod(pName);
 					if (!function)
 					{
-						function = T4::game::Helicopter_GetMethod(pName);
+						function = T4::game::ScriptVehicle_GetMethod(pName);
 						if (!function)
 						{
-							function = T4::game::Actor_GetMethod(pName);
+							function = T4::game::HudElem_GetMethod(pName);
 							if (!function)
 							{
 								function = T4::game::BuiltIn_GetMethod(pName, type);
@@ -357,15 +359,49 @@ namespace T4M
 
 
 #pragma region customFunctions
+	// @new printlnconsole( text [, log] ): text to the console without developer_script (println is a developer builtin);
+	// with log ([A-Za-z0-9_-]), also to <fs_localAppData>\<fs_game or main>\<log>.log (%LOCALAPPDATA%\Activision\CoDWaW),
+	// colour codes stripped, flushed per line, emptied by its first line of the process
 	void GScr_PrintLnConsole(scr_entref_t entity)
 	{
-		// gets amount of parameters
-		if (T4M::Scr_GetNumParam(SCRIPTINSTANCE_SERVER) == 1)
-			T4::engine::Com_Printf(0, "^3Have one!\n");
-		else
-			T4::engine::Com_Printf(0, "^1the cake is a lie\n\n");
-		// iz ded af
-		//Scr_AddInt(Scr_GetNumParam(SCRIPTINSTANCE_SERVER), SCRIPTINSTANCE_SERVER);
+		static std::map<std::string, FILE*> s_logs;
+
+		const int n = T4M::Scr_GetNumParam(SCRIPTINSTANCE_SERVER);
+		if (n < 1)
+			return;
+		const char* text = T4M::Scr_GetString(0, SCRIPTINSTANCE_SERVER);
+		T4::engine::Com_Printf(0, "%s\n", text);
+		if (n < 2)
+			return;
+
+		const char* name = T4M::Scr_GetString(1, SCRIPTINSTANCE_SERVER);
+		size_t len = 0;
+		for (; name[len]; ++len)
+			if (len >= 64 || !(isalnum((unsigned char)name[len]) || name[len] == '_' || name[len] == '-'))
+				return;
+		if (!len)
+			return;
+
+		FILE*& f = s_logs[name];
+		if (!f)
+		{
+			const char* game = (*T4::engine::fs_game)->current.string;
+			char path[MAX_PATH];
+			_snprintf_s(path, sizeof(path), _TRUNCATE, "%s\\%s\\%s.log", (*T4::engine::fs_localAppData)->current.string,
+				game[0] ? game : "main", name);
+			f = _fsopen(path, "w", _SH_DENYWR);			// fopen_s denies readers: the log must be readable mid-game
+			if (!f)
+				return;
+		}
+		for (const char* p = text; *p; ++p)
+		{
+			if (p[0] == '^' && p[1] >= '0' && p[1] <= '9')
+				++p;
+			else
+				fputc(*p, f);
+		}
+		fputc('\n', f);
+		fflush(f);
 	}
 
 	void GScr_SetLowReady(scr_entref_t entref)
@@ -382,6 +418,22 @@ namespace T4M
 			return;
 
 		T4M::SetLowReadyIntent(&ent->client->ps, enable != 0);
+	}
+
+	// @new getweapondisplayname( weapon ): weapon file displayName as a localized string; undefined for "", "none" or unknown.
+	// Lookup and unknown-weapon print as in getWeaponModel (0x5170A0).
+	void GScr_GetWeaponDisplayName(scr_entref_t)
+	{
+		const char* name = T4M::Scr_GetString(0, SCRIPTINSTANCE_SERVER);
+		const int weaponIndex = T4M::BG_GetWeaponIndexForName(name);
+		if (!weaponIndex)
+		{
+			if (*name && _stricmp(name, "none"))
+				T4::engine::Com_Printf(23, "unknown weapon '%s' in getWeaponDisplayName\n", name);
+			return;
+		}
+
+		T4::engine::Scr_AddIString(const_cast<char*>(T4M::BG_GetWeaponDef(weaponIndex)->szDisplayName));
 	}
 #pragma endregion customFunctions
 }
@@ -428,6 +480,7 @@ void PatchT4_Script()
 	Detours::X86::DetourFunction((uintptr_t)T4M::GetAddress("Scr_GetMethod_callsite"), (uintptr_t)&T4M::Scr_GetMethod_Hook, Detours::X86Option::USE_CALL);
 	T4M::Scr_DeclareFunction("printlnconsole", T4M::GScr_PrintLnConsole);
 	T4M::Scr_DeclareMethod("setlowready", T4M::GScr_SetLowReady);
+	T4M::Scr_DeclareFunction("getweapondisplayname", T4M::GScr_GetWeaponDisplayName);
 
 	// i hate asm and safetyhook midhook ftw -clippy95
 	static auto PlayerCmd_GiveMaxAmmo_midhook = safetyhook::create_mid(T4M::GetAddress("PlayerCmd_GiveMaxAmmo_hook"), [](SafetyHookContext& ctx)

@@ -41,8 +41,8 @@ namespace
 	// twists, duplicates) from the corrected matrices.
 	void CalcSkel(DObj_s* obj, const cpose_t* pose, int* partBits)
 	{
-		int before[4];
-		memcpy(before, obj->skel.partBits.skel, sizeof(before));
+		int before[8];
+		T4M::DObjSkelBits(obj, before);
 		T4M::HandIKJob ik;
 		if (T4M::HandIK_Prepare(pose, obj, partBits, before, &ik))
 		{
@@ -50,7 +50,10 @@ namespace
 			T4M::HandIK_Solve(obj, &ik);
 		}
 		DObjCalcSkel(obj, partBits);
-		T4M::Sling_PostSkel(obj, before);
+		T4M::Sling_PostSkel(obj, pose, before);
+		T4M::Watch_PostSkel(obj, pose, before);
+		T4M::ClipFollow_PostSkel(obj, pose, before);
+		T4M::ClipSpin_PostSkel(obj, pose, before);
 	}
 }
 
@@ -77,12 +80,25 @@ namespace T4M
 		DObjLock(obj);
 		if (!CL_DObjCreateSkelForBone(obj, boneIndex))
 		{
-			int partBits[4];
+			int partBits[8] = {};
 			DObjGetHierarchyBits(obj, boneIndex, partBits);
 			T4::game::CG_DoControllers(pose, obj, partBits);
 			CalcSkel(obj, pose, partBits);
 		}
 		DObjUnlock(obj);
+	}
+
+	// @wrapper — entry of sub_4571F0 for its vanilla callers (sub_46CD20, sub_5711D0), which hold
+	// int partBits[4]: above 128 bones every bone 128+ is computed too, completed low words written back.
+	extern "C" DObjAnimMat* __cdecl CG_DObjCalcPose_Vanilla4(const cpose_t* pose, DObj_s* obj, int* partBits)
+	{
+		if (DObjMaskWords(obj) != 8)
+			return CG_DObjCalcPose(pose, obj, partBits);
+		int wide[8];
+		DObjWidenPartBits(obj, partBits, wide);
+		DObjAnimMat* mat = CG_DObjCalcPose(pose, obj, wide);
+		memcpy(partBits, wide, 16);
+		return mat;
 	}
 }
 
@@ -94,7 +110,7 @@ __declspec(naked) void W_CG_DObjCalcPose()
 		push dword ptr [esp + 8]   // partBits
 		push eax                   // obj
 		push dword ptr [esp + 0Ch] // pose
-		call T4M::CG_DObjCalcPose
+		call T4M::CG_DObjCalcPose_Vanilla4
 		add  esp, 0Ch
 		ret
 	}

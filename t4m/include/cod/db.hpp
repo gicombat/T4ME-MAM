@@ -4,10 +4,10 @@ namespace T4
 {
 	namespace engine
 	{
-		// sub_48F980 — pre-flush subsystem clear (R_ClearScene/CL_ClearState/Hunk_ClearTempMemory; g_dbInUse reentrancy guard).
+		// sub_48F980 — pre-flush subsystem clear (DB_SaveSounds/CL_ClearState/Hunk_ClearTempMemory; g_dbInUse reentrancy guard).
 		WEAK symbol<void()> DB_PreFlushClearScene{ "DB_PreFlushClearScene" };
 
-		// sub_48FB00 — post-flush: R_/CL_/Hunk_BeginRegistration, g_assetsDirty=1, DB_SyncAssets, caches thread id.
+		// sub_48FB00 — post-flush: DB_LoadSounds, CL_/Hunk_BeginRegistration, g_assetsDirty=1, DB_SyncAssets, caches thread id.
 		WEAK symbol<void()> DB_PostFlushBeginRegistration{ "DB_PostFlushBeginRegistration" };
 
 		// sub_7126C0 — renderer "assets-updated" notification (alt-thread gated; clears g_assetsDirty).

@@ -133,6 +133,90 @@ namespace T4M
 		DB_WriterRelease();
 	}
 
+	namespace
+	{
+		constexpr int SND_FIRST_3D_CHANNEL = 16;
+		constexpr int SND_FIRST_STREAM_CHANNEL = 60;
+
+		// Inlined twice in sub_6B1500. CoD4 SND_GetAliasWithOffset, minus its Com_Error.
+		T4::engine::snd_alias_t* SND_GetAliasWithOffset(const char* name, int offset)
+		{
+			T4::engine::snd_alias_list_t* aliasList = T4::engine::Com_FindSoundAlias(name);
+			if (!aliasList)
+				return nullptr;
+
+			T4::engine::snd_alias_t* alias = aliasList->head;
+			int count = aliasList->count;
+			for (int index = 0; index < count; index++, alias++)
+			{
+				if (index == offset)
+					return alias;
+			}
+			return count ? aliasList->head : nullptr;
+		}
+
+		// Busy tests of the three loops of SND_UpdateLoopingSounds (sub_6B2B30).
+		bool SND_IsChannelBusy(int index)
+		{
+			T4::engine::snd_local_t* snd = T4::engine::g_snd;
+			if (index < snd->max_2D_channels)
+				return T4::engine::snd_sourceVoices[index] != nullptr;
+			if (index >= SND_FIRST_3D_CHANNEL && index < SND_FIRST_3D_CHANNEL + snd->max_3D_channels)
+				return snd->channelAliasHash[index] != 0;
+			if (index >= SND_FIRST_STREAM_CHANNEL && index < SND_FIRST_STREAM_CHANNEL + snd->max_stream_channels)
+				return snd->channelAliasHash[index] != 0 || !T4::engine::SND_IsStreamChannelFree(index);
+			return false;
+		}
+
+		void SND_StopBusyChannel(int index)
+		{
+			T4::engine::snd_local_t* snd = T4::engine::g_snd;
+			if (index < snd->max_2D_channels)
+				T4::engine::SND_Stop2DChannel(index);
+			else if (index < SND_FIRST_STREAM_CHANNEL)
+				T4::engine::SND_Stop3DChannel(index);
+			else
+				T4::engine::SND_StopStreamChannel(index);
+		}
+	}
+
+	// @modified — sub_6B1500. Vanilla nulls alias0/alias1 of a channel whose alias left with an
+	// unloaded zone but keeps it playing: SND_UpdateLoopingSounds then reads NULL->flags (0x6B2B9D).
+	// Triggered by devmap from inside a level whose <map>_patch.ff holds looping aliases.
+	extern "C" void __cdecl DB_LoadSounds()
+	{
+		T4::engine::Com_ResetSoundAliasCache();
+
+		T4::engine::snd_local_t* snd = T4::engine::g_snd;
+		for (int i = 0; i < (int)_countof(snd->chaninfo); i++)
+		{
+			T4::engine::snd_channel_info_t* chaninfo = &snd->chaninfo[i];
+			const char* lostAliasName = nullptr;
+
+			// DB_SaveSounds left the alias list in alias0/alias1.
+			if (chaninfo->alias0)
+			{
+				const char* aliasName = reinterpret_cast<T4::engine::snd_alias_list_t*>(chaninfo->alias0)->aliasName;
+				chaninfo->alias0 = SND_GetAliasWithOffset(aliasName, chaninfo->saveIndex0);
+				if (!chaninfo->alias0)
+					lostAliasName = aliasName;
+			}
+			if (chaninfo->alias1)
+			{
+				const char* aliasName = reinterpret_cast<T4::engine::snd_alias_list_t*>(chaninfo->alias1)->aliasName;
+				chaninfo->alias1 = SND_GetAliasWithOffset(aliasName, chaninfo->saveIndex1);
+				if (!chaninfo->alias1)
+					lostAliasName = aliasName;
+			}
+
+			if (lostAliasName && SND_IsChannelBusy(i))
+			{
+				T4::engine::Com_PrintWarning(0, "[T4M] - sound alias '%s' unloaded while playing, channel %d stopped\n", lostAliasName, i);
+				SND_StopBusyChannel(i);
+			}
+		}
+	}
+
 	// @modified — replaces sub_48E7B0 with T4M Phase 3 for zones 0x1000
 	void DB_LoadXAssets(XZoneInfo* zoneInfo, int zoneCount, int sync)
 	{
@@ -176,8 +260,7 @@ namespace T4M
 
 					if (!*T4::engine::g_dbInUse) {
 						*T4::engine::g_dbInUse = true;
-						// Clear client model weapon slots (renderer scene @ dword_3BF392C)
-						T4::engine::R_ClearScene();                          // sub_6B1440
+						T4::engine::DB_SaveSounds();                         // sub_6B1440
 						T4::engine::CL_ClearState();                         // sub_59EA90
 						T4::engine::Hunk_ClearTempMemory(*(int*)T4M::GetAddress("hunk_tempMemoryMark"));  // sub_4B2F80
 					}
@@ -229,7 +312,7 @@ namespace T4M
 		DB_WriterRelease(); // release the writer lock taken by DB_WriterAcquire() in Phase 1
 		*T4::engine::g_dbInUse = false;
 		*T4::engine::g_assetsDirty = true;
-		T4::engine::R_BeginRegistration();    // sub_6B1500
+		T4M::DB_LoadSounds();                 // sub_6B1500 (detoured)
 		T4::engine::CL_BeginRegistration();   // sub_59EB00
 		T4::engine::Hunk_BeginRegistration(); // sub_4B3090
 		T4::engine::DB_SyncAssets();          // sub_41D3A0
@@ -240,8 +323,7 @@ namespace T4M
 		if (sync && !*T4::engine::g_dbInUse)
 		{
 			*T4::engine::g_dbInUse = true;
-			// Clear client model weapon slots (same code as Phase 1)
-			T4::engine::R_ClearScene();                          // sub_6B1440
+			T4::engine::DB_SaveSounds();                         // sub_6B1440
 			T4::engine::CL_ClearState();                         // sub_59EA90
 			T4::engine::Hunk_ClearTempMemory(*(int*)T4M::GetAddress("hunk_tempMemoryMark"));  // sub_4B2F80
 		}
@@ -256,7 +338,7 @@ namespace T4M
 			T4::engine::DB_PostLoadXZone();    // sub_5A3320
 			*T4::engine::g_dbInUse = false;
 			*T4::engine::g_assetsDirty = true;
-			T4::engine::R_BeginRegistration();
+			T4M::DB_LoadSounds();
 			T4::engine::CL_BeginRegistration();
 			T4::engine::Hunk_BeginRegistration();
 			T4::engine::DB_SyncAssets();       // sub_41D3A0
@@ -511,6 +593,9 @@ void PatchT4_Load()
 	Detours::X86::DetourFunction(T4M::GetAddress("DB_UnloadAllZones"), (uintptr_t)&T4M::DB_UnloadAllZones,Detours::X86Option::USE_JUMP);
 
 	Detours::X86::DetourFunction(T4M::GetAddress("DB_LoadXAssets"), (uintptr_t)&T4M::DB_LoadXAssets, Detours::X86Option::USE_JUMP);
+
+	// Also reached from sub_48FB00 (deferred-link flush).
+	Detours::X86::DetourFunction(T4M::GetAddress("DB_LoadSounds"), (uintptr_t)&T4M::DB_LoadSounds, Detours::X86Option::USE_JUMP);
 
 	// DB worker queue dispatch — modified C++ reconstruction of sub_48F260.
 	// Disabled the "_patch → default.ff" fallback

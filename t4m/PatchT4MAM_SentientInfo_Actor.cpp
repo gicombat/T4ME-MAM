@@ -132,11 +132,10 @@ namespace
 		}
 	}
 
-	// SL_AddRefToString, inlined by vanilla: lock xadd on the 12-byte string node refcount.
+	// SL_AddRefToString, inlined by vanilla: lock xadd on the string node refcount.
 	void SL_AddRefToString_Inlined(unsigned int stringValue)
 	{
-		char* const buf = reinterpret_cast<char*>(T4::engine::gScrMemTreePub->mt_buffer);
-		InterlockedExchangeAdd(reinterpret_cast<volatile LONG*>(buf + stringValue * 12), 1);
+		InterlockedExchangeAdd(reinterpret_cast<volatile LONG*>(T4M::MT_NodePtr(0, stringValue)), 1);
 	}
 }
 

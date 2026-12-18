@@ -3286,8 +3286,21 @@ namespace T4
 		ASSERT_STRUCT_OFFSET(trigger_ent_t, exposureLerpToDarker, 0x1C);
 		ASSERT_STRUCT_OFFSET(trigger_ent_t, exposureFeather, 0x20);
 
+		// Weapon item on the ground: item[0] = weapon, item[1] = its altWeapon (sub_4FDC10).
+		struct item_ent_t
+		{
+			int ammoCount; //OFS: 0x0 SIZE: 0x4
+			int clipAmmoCount; //OFS: 0x4 SIZE: 0x4
+			int index; //OFS: 0x8 SIZE: 0x4
+		};
+		ASSERT_STRUCT_SIZE(item_ent_t, 0xC);
+		ASSERT_STRUCT_OFFSET(item_ent_t, ammoCount, 0x0);
+		ASSERT_STRUCT_OFFSET(item_ent_t, clipAmmoCount, 0x4);
+		ASSERT_STRUCT_OFFSET(item_ent_t, index, 0x8);
+
 		union gentity_u
 		{
+			item_ent_t item[2]; //OFS: 0x0 SIZE: 0x18
 			missile_ent_t missile; //OFS: 0x0 SIZE: 0x54
 			mover_ent_t mover; //OFS: 0x1 SIZE: 0x60
 			trigger_ent_t trigger; //OFS: 0x2 SIZE: 0x2C
@@ -4924,17 +4937,24 @@ namespace T4
 
 		struct refdef_s
 		{
-			_BYTE gap_0[28]; //OFS: 0x0 SIZE: 0x1C
+			_BYTE gap_0[16]; //OFS: 0x0 SIZE: 0x10
+			float tanHalfFovX; //OFS: 0x10 SIZE: 0x4
+			float tanHalfFovY; //OFS: 0x14 SIZE: 0x4
+			_BYTE gap_18[4]; //OFS: 0x18 SIZE: 0x4
 			float vieworg[3]; //OFS: 0x1C SIZE: 0xC
-			_BYTE gap_28[40]; //OFS: 0x28 SIZE: 0x28
+			_BYTE gap_28[4]; //OFS: 0x28 SIZE: 0x4
+			float viewaxis[3][3]; //OFS: 0x2C SIZE: 0x24 — forward, left, up (sub_43CE70)
 			float viewOffset[3]; //OFS: 0x50 SIZE: 0xC — skel matrices are world minus this (sub_456B50)
 			_BYTE gap_5C[17031]; //OFS: 0x5C SIZE: 0x4287
 			char field_42E3; //OFS: 0x42E3 SIZE: 0x1
 		};
 		ASSERT_STRUCT_SIZE(refdef_s, 0x42E4);
 		ASSERT_STRUCT_OFFSET(refdef_s, gap_0, 0x0);
+		ASSERT_STRUCT_OFFSET(refdef_s, tanHalfFovX, 0x10);
+		ASSERT_STRUCT_OFFSET(refdef_s, tanHalfFovY, 0x14);
 		ASSERT_STRUCT_OFFSET(refdef_s, vieworg, 0x1C);
 		ASSERT_STRUCT_OFFSET(refdef_s, gap_28, 0x28);
+		ASSERT_STRUCT_OFFSET(refdef_s, viewaxis, 0x2C);
 		ASSERT_STRUCT_OFFSET(refdef_s, viewOffset, 0x50);
 		ASSERT_STRUCT_OFFSET(refdef_s, gap_5C, 0x5C);
 		ASSERT_STRUCT_OFFSET(refdef_s, field_42E3, 0x42E3);
@@ -5163,6 +5183,25 @@ namespace T4
 		ASSERT_STRUCT_OFFSET(DObj_s, flags, 0x61);
 		ASSERT_STRUCT_OFFSET(DObj_s, ikStateIndex, 0x62);
 		ASSERT_STRUCT_OFFSET(DObj_s, models, 0x64);
+
+		struct DObjTrace_s
+		{
+			float fraction; //OFS: 0x0 SIZE: 0x4
+			int surfaceflags; //OFS: 0x4 SIZE: 0x4
+			float normal[3]; //OFS: 0x8 SIZE: 0xC
+			unsigned __int16 modelIndex; //OFS: 0x14 SIZE: 0x2
+			unsigned __int16 partName; //OFS: 0x16 SIZE: 0x2
+			unsigned __int16 partGroup; //OFS: 0x18 SIZE: 0x2
+			int boneIndex; //OFS: 0x1C SIZE: 0x4 (WaW; 0xFE = none, local bone of the hit model)
+		};
+		ASSERT_STRUCT_SIZE(DObjTrace_s, 0x20);
+		ASSERT_STRUCT_OFFSET(DObjTrace_s, fraction, 0x0);
+		ASSERT_STRUCT_OFFSET(DObjTrace_s, surfaceflags, 0x4);
+		ASSERT_STRUCT_OFFSET(DObjTrace_s, normal, 0x8);
+		ASSERT_STRUCT_OFFSET(DObjTrace_s, modelIndex, 0x14);
+		ASSERT_STRUCT_OFFSET(DObjTrace_s, partName, 0x16);
+		ASSERT_STRUCT_OFFSET(DObjTrace_s, partGroup, 0x18);
+		ASSERT_STRUCT_OFFSET(DObjTrace_s, boneIndex, 0x1C);
 
 		struct __declspec(align(8)) bgs_s
 		{
@@ -5439,11 +5478,11 @@ namespace T4
 			float kickAngles[3]; //OFS: 0xB8388 SIZE: 0xC
 			float offsetAngles[3]; //OFS: 0xB8394 SIZE: 0xC
 			char field_B83A0; //OFS: 0xB83A0 SIZE: 0x1
-			int gunPitch; //OFS: 0xB83A4 SIZE: 0x4
-			int gunYaw; //OFS: 0xB83A8 SIZE: 0x4
-			int gunXOfs; //OFS: 0xB83AC SIZE: 0x4
-			int gunYOfs; //OFS: 0xB83B0 SIZE: 0x4
-			int gunZOfs; //OFS: 0xB83B4 SIZE: 0x4
+			float gunPitch; //OFS: 0xB83A4 SIZE: 0x4 — sent to the server in every usercmd (sub_438B10)
+			float gunYaw; //OFS: 0xB83A8 SIZE: 0x4
+			float gunXOfs; //OFS: 0xB83AC SIZE: 0x4
+			float gunYOfs; //OFS: 0xB83B0 SIZE: 0x4
+			float gunZOfs; //OFS: 0xB83B4 SIZE: 0x4
 			float vGunOffset[3]; //OFS: 0xB83B8 SIZE: 0xC
 			float recoilSpeed[3]; //OFS: 0xB83C4 SIZE: 0xC
 			float vAngOfs[3]; //OFS: 0xB83D0 SIZE: 0xC
@@ -6900,8 +6939,9 @@ namespace T4
 			int displayHUDWithKeycatchUI; //OFS: 0xC SIZE: 0x4
 			connstate_t connectionState[1]; //OFS: 0x10 SIZE: 0x4
 			int nextScrollTime; //OFS: 0x14 SIZE: 0x4
+			char field_18; //OFS: 0x18 SIZE: 0x1
 		};
-		ASSERT_STRUCT_SIZE(clientUIActive_s, 0x18);
+		ASSERT_STRUCT_SIZE(clientUIActive_s, 0x1C);
 		ASSERT_STRUCT_OFFSET(clientUIActive_s, active, 0x0);
 		ASSERT_STRUCT_OFFSET(clientUIActive_s, isRunning, 0x1);
 		ASSERT_STRUCT_OFFSET(clientUIActive_s, cgameInitialized, 0x2);
@@ -6911,6 +6951,7 @@ namespace T4
 		ASSERT_STRUCT_OFFSET(clientUIActive_s, displayHUDWithKeycatchUI, 0xC);
 		ASSERT_STRUCT_OFFSET(clientUIActive_s, connectionState, 0x10);
 		ASSERT_STRUCT_OFFSET(clientUIActive_s, nextScrollTime, 0x14);
+		ASSERT_STRUCT_OFFSET(clientUIActive_s, field_18, 0x18);
 
 		struct TraceExtents
 		{
@@ -11384,6 +11425,40 @@ namespace T4
 		ASSERT_STRUCT_OFFSET(DObjModel_s, boneName, 0x4);
 		ASSERT_STRUCT_OFFSET(DObjModel_s, ignoreCollision, 0x6);
 
+		// XAnimSetModel hash (256 entries, linear probing on the low byte of the name).
+		struct XModelNameMap
+		{
+			unsigned __int16 name; //OFS: 0x0 SIZE: 0x2
+			unsigned __int16 index; //OFS: 0x2 SIZE: 0x2
+		};
+		ASSERT_STRUCT_SIZE(XModelNameMap, 0x4);
+		ASSERT_STRUCT_OFFSET(XModelNameMap, name, 0x0);
+		ASSERT_STRUCT_OFFSET(XModelNameMap, index, 0x2);
+
+		// What DObjArchive (sub_609770) leaves in the DObj memory; read back by DObjUnarchive (sub_609820).
+		struct DObjArchive_s
+		{
+			unsigned __int16 boneNames[32]; //OFS: 0x0 SIZE: 0x40
+			XModel** models; //OFS: 0x40 SIZE: 0x4
+			unsigned int ignoreCollision; //OFS: 0x44 SIZE: 0x4
+			unsigned __int16 numModels; //OFS: 0x48 SIZE: 0x2
+			unsigned __int16 entnum; //OFS: 0x4A SIZE: 0x2
+			unsigned __int8 flags; //OFS: 0x4C SIZE: 0x1
+			char localClientIndex; //OFS: 0x4D SIZE: 0x1
+			unsigned __int8 pad[2]; //OFS: 0x4E SIZE: 0x2
+			XAnimTree_s* tree; //OFS: 0x50 SIZE: 0x4
+			unsigned int hidePartBits[4]; //OFS: 0x54 SIZE: 0x10
+		};
+		ASSERT_STRUCT_SIZE(DObjArchive_s, 0x64);
+		ASSERT_STRUCT_OFFSET(DObjArchive_s, models, 0x40);
+		ASSERT_STRUCT_OFFSET(DObjArchive_s, ignoreCollision, 0x44);
+		ASSERT_STRUCT_OFFSET(DObjArchive_s, numModels, 0x48);
+		ASSERT_STRUCT_OFFSET(DObjArchive_s, entnum, 0x4A);
+		ASSERT_STRUCT_OFFSET(DObjArchive_s, flags, 0x4C);
+		ASSERT_STRUCT_OFFSET(DObjArchive_s, localClientIndex, 0x4D);
+		ASSERT_STRUCT_OFFSET(DObjArchive_s, tree, 0x50);
+		ASSERT_STRUCT_OFFSET(DObjArchive_s, hidePartBits, 0x54);
+
 		struct leafList_s
 		{
 			int count; //OFS: 0x0 SIZE: 0x4
@@ -13604,11 +13679,106 @@ namespace T4
 			float scale;
 		};
 
+		// scene.sceneModel[GFX_MAX_SCENE_MODELS] (0x3D8A494), filled by R_FilterXModelIntoScene sub_6E3470.
+		struct GfxSceneModel
+		{
+			unsigned __int16 lod; //OFS: 0x0 SIZE: 0x2
+			unsigned __int16 surfId; //OFS: 0x2 SIZE: 0x2
+			const XModel* model; //OFS: 0x4 SIZE: 0x4
+			const DObj_s* obj; //OFS: 0x8 SIZE: 0x4
+			GfxScaledPlacement placement; //OFS: 0xC SIZE: 0x20
+			unsigned __int16 gfxEntIndex; //OFS: 0x2C SIZE: 0x2
+			unsigned __int16 entnum; //OFS: 0x2E SIZE: 0x2
+			float radius; //OFS: 0x30 SIZE: 0x4
+			unsigned __int16* cachedLightingHandle; //OFS: 0x34 SIZE: 0x4
+			float lightingOrigin[3]; //OFS: 0x38 SIZE: 0xC
+			unsigned __int8 reflectionProbeIndex; //OFS: 0x44 SIZE: 0x1
+			unsigned __int8 pad[3]; //OFS: 0x45 SIZE: 0x3
+		};
+		ASSERT_STRUCT_SIZE(GfxSceneModel, 0x48);
+		ASSERT_STRUCT_OFFSET(GfxSceneModel, model, 0x4);
+		ASSERT_STRUCT_OFFSET(GfxSceneModel, placement, 0xC);
+		ASSERT_STRUCT_OFFSET(GfxSceneModel, gfxEntIndex, 0x2C);
+		ASSERT_STRUCT_OFFSET(GfxSceneModel, entnum, 0x2E);
+		ASSERT_STRUCT_OFFSET(GfxSceneModel, radius, 0x30);
+		ASSERT_STRUCT_OFFSET(GfxSceneModel, cachedLightingHandle, 0x34);
+		ASSERT_STRUCT_OFFSET(GfxSceneModel, lightingOrigin, 0x38);
+		ASSERT_STRUCT_OFFSET(GfxSceneModel, reflectionProbeIndex, 0x44);
+
+		// dpvsGlob.views[localClientNum][3] (0x3DB2DE0).
+		struct DpvsView
+		{
+			unsigned int renderFxFlagsCull; //OFS: 0x0 SIZE: 0x4
+			DpvsPlane frustumPlanes[14]; //OFS: 0x4 SIZE: 0x118
+			int frustumPlaneCount; //OFS: 0x11C SIZE: 0x4
+		};
+		ASSERT_STRUCT_SIZE(DpvsView, 0x120);
+		ASSERT_STRUCT_OFFSET(DpvsView, frustumPlanes, 0x4);
+		ASSERT_STRUCT_OFFSET(DpvsView, frustumPlaneCount, 0x11C);
+
+		// DObjAnimMat converted to a matrix (sub_4A70D0).
+		struct DObjSkelMat
+		{
+			float axis[3][4]; //OFS: 0x0 SIZE: 0x30
+			float origin[4]; //OFS: 0x30 SIZE: 0x10
+		};
+		ASSERT_STRUCT_SIZE(DObjSkelMat, 0x40);
+
+		struct GfxSceneEntityCull
+		{
+			volatile int state; //OFS: 0x0 SIZE: 0x4
+			float mins[3]; //OFS: 0x4 SIZE: 0xC
+			float maxs[3]; //OFS: 0x10 SIZE: 0xC
+			char lods[32]; //OFS: 0x1C SIZE: 0x20
+		};
+		ASSERT_STRUCT_SIZE(GfxSceneEntityCull, 0x3C);
+
+		// scene DObj entities, 0x3D69890 + i * 0x7C (sub_6DA340).
+		struct GfxSceneEntity
+		{
+			float lightingOrigin[3]; //OFS: 0x0 SIZE: 0xC
+			GfxScaledPlacement placement; //OFS: 0xC SIZE: 0x20
+			GfxSceneEntityCull cull; //OFS: 0x2C SIZE: 0x3C
+			void* skinnedSurfs; //OFS: 0x68 SIZE: 0x4
+			unsigned __int16 gfxEntIndex; //OFS: 0x6C SIZE: 0x2
+			unsigned __int16 entnum; //OFS: 0x6E SIZE: 0x2
+			DObj_s* obj; //OFS: 0x70 SIZE: 0x4
+			cpose_t* pose; //OFS: 0x74 SIZE: 0x4
+			int unknown78; //OFS: 0x78 SIZE: 0x4
+		};
+		ASSERT_STRUCT_SIZE(GfxSceneEntity, 0x7C);
+		ASSERT_STRUCT_OFFSET(GfxSceneEntity, placement, 0xC);
+		ASSERT_STRUCT_OFFSET(GfxSceneEntity, cull, 0x2C);
+		ASSERT_STRUCT_OFFSET(GfxSceneEntity, obj, 0x70);
+		ASSERT_STRUCT_OFFSET(GfxSceneEntity, pose, 0x74);
+
 		struct GfxModelRigidSurface
 		{
 			GfxModelSkinnedSurface surf;
 			GfxScaledPlacement placement;
 		};
+
+		// Worker command 0x12 (R_SkinXModelCmd sub_747D90), built by R_SkinSceneDObjModels sub_71E040.
+		struct SkinXModelCmd
+		{
+			void* modelSurfs; //OFS: 0x0 SIZE: 0x4
+			const DObjAnimMat* mat; //OFS: 0x4 SIZE: 0x4
+			int surfacePartBits[4]; //OFS: 0x8 SIZE: 0x10
+			unsigned __int16 surfCount; //OFS: 0x18 SIZE: 0x2
+		};
+		ASSERT_STRUCT_SIZE(SkinXModelCmd, 0x1C);
+		ASSERT_STRUCT_OFFSET(SkinXModelCmd, surfacePartBits, 0x8);
+		ASSERT_STRUCT_OFFSET(SkinXModelCmd, surfCount, 0x18);
+
+		// cpose_t + 0x3C (CoD4 CG_GetSkinCacheEntry), read by sub_71E040.
+		struct GfxSkinCacheEntry
+		{
+			unsigned int frameCount; //OFS: 0x0 SIZE: 0x4
+			int skinnedCachedOffset; //OFS: 0x4 SIZE: 0x4
+			unsigned __int16 numSkinnedVerts; //OFS: 0x8 SIZE: 0x2
+			unsigned __int16 ageCount; //OFS: 0xA SIZE: 0x2
+		};
+		ASSERT_STRUCT_SIZE(GfxSkinCacheEntry, 0xC);
 
 		struct __declspec(align(8)) GfxCmdBufInput
 		{
@@ -13696,6 +13866,41 @@ namespace T4
 		// hunkHeader_t (temp-low block prefix, WaW magic 0x89537892) is the only one
 		// missing; it is added in mem.hpp's reconstruction phase if needed.
 
+		// r_model_lighting.cpp
+		struct GfxModelLightingPatch
+		{
+			unsigned __int16 modelLightingIndex; //OFS: 0x0 SIZE: 0x2
+			unsigned __int8 primaryLightWeight; //OFS: 0x2 SIZE: 0x1
+			unsigned __int8 colorsCount; //OFS: 0x3 SIZE: 0x1
+			unsigned __int8 groundLighting[4]; //OFS: 0x4 SIZE: 0x4
+			unsigned __int16 colorsWeight[8]; //OFS: 0x8 SIZE: 0x10
+			unsigned __int16 colorsIndex[8]; //OFS: 0x18 SIZE: 0x10
+		};
+		ASSERT_STRUCT_SIZE(GfxModelLightingPatch, 0x28);
+		ASSERT_STRUCT_OFFSET(GfxModelLightingPatch, groundLighting, 0x4);
+		ASSERT_STRUCT_OFFSET(GfxModelLightingPatch, colorsWeight, 0x8);
+		ASSERT_STRUCT_OFFSET(GfxModelLightingPatch, colorsIndex, 0x18);
+
+		// The three 4096-entry arrays are relocated (PatchT4MAM_StaticModelLimit.cpp).
+		struct GfxSmodelLightGlob
+		{
+			unsigned __int16 freeableHandles[4096]; //OFS: 0x0 SIZE: 0x2000
+			unsigned int lightingBits[2048]; //OFS: 0x2000 SIZE: 0x2000
+			unsigned __int16 smodelIndex[4096]; //OFS: 0x4000 SIZE: 0x2000
+			unsigned int usedFrameCount[4096]; //OFS: 0x6000 SIZE: 0x4000
+			unsigned int entryLimit; //OFS: 0xA000 SIZE: 0x4
+			unsigned int assignedCount; //OFS: 0xA004 SIZE: 0x4
+			unsigned int freeableCount; //OFS: 0xA008 SIZE: 0x4
+			unsigned int frameCount; //OFS: 0xA00C SIZE: 0x4
+			int anyNewLighting; //OFS: 0xA010 SIZE: 0x4
+		};
+		ASSERT_STRUCT_SIZE(GfxSmodelLightGlob, 0xA014);
+		ASSERT_STRUCT_OFFSET(GfxSmodelLightGlob, lightingBits, 0x2000);
+		ASSERT_STRUCT_OFFSET(GfxSmodelLightGlob, smodelIndex, 0x4000);
+		ASSERT_STRUCT_OFFSET(GfxSmodelLightGlob, usedFrameCount, 0x6000);
+		ASSERT_STRUCT_OFFSET(GfxSmodelLightGlob, entryLimit, 0xA000);
+		ASSERT_STRUCT_OFFSET(GfxSmodelLightGlob, anyNewLighting, 0xA010);
+
 		struct vec2_t { float x, y; };
 		struct vec3_t { float x, y, z; };
 		struct vec4_t { float x, y, z, w; };
@@ -13718,7 +13923,9 @@ namespace T4
 #include "actor.hpp"
 #include "turret.hpp"
 #include "fs.hpp"
+#include "ui.hpp"
 #include "mem.hpp"
+#include "sound.hpp"
 #include "globals.hpp"
 
 #pragma pack(pop)

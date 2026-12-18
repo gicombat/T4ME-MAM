@@ -20,6 +20,8 @@
 #include "StdInc.h"
 #include "T4.h"
 #include "Hooking.h"
+#include "MemoryMgr.h"
+#include <safetyhook.hpp>
 #include <Windows.h>
 #include <stdlib.h>
 #include <string.h>
@@ -53,6 +55,10 @@ namespace
 	// g_mem_5F5492/5F54D1/5F54DB immediate patches are dead code. Vanilla = 0x12C00000
 	// (300 MB) is too small for big custom maps (Sys_OutOfMemError physicalmemory.cpp:966).
 	const unsigned int kPMemSize = 0x40000000; // 1 GB, as the former immediate patch
+
+	// Compiled GSC of one script instance. Vanilla = 1 MB, fixed: "Hunk_UserAlloc: out of memory".
+	// Reserved up front, committed page by page in Hunk_UserAlloc.
+	const unsigned int kScrProgramSize = 0x1000000;
 }
 
 namespace T4_Reconstructed
@@ -336,4 +342,18 @@ void PatchT4_Mem()
 		(uintptr_t)&T4M::Hunk_UserAlloc, Detours::X86Option::USE_JUMP);
 	Detours::X86::DetourFunction(T4M::GetAddress("PMem_Alloc"),
 		(uintptr_t)&W_PMem_Alloc, Detours::X86Option::USE_JUMP);
+
+	// Scr_BeginLoadScripts inlines Hunk_UserCreate(1 MB, fixed).
+	Memory::VP::Patch<uint32_t>(T4M::GetAddress("scr_programReserve_patch") + 1, kScrProgramSize); // push dwSize
+	Memory::VP::Patch<uint32_t>(T4M::GetAddress("scr_programEnd_patch") + 2, kScrProgramSize);     // lea eax, [ebp+size]
+	Memory::VP::Patch<uint32_t>(T4M::GetAddress("scr_programMaxSize_patch") + 3, kScrProgramSize); // mov [ebp+8], size
+
+	static_assert(sizeof(scrVarPub_t) == 0x18048, "scrVarPub_t stride");
+	static auto scr_program_report = safetyhook::create_mid(T4M::GetAddress("Scr_EndLoadScripts"), [](SafetyHookContext& ctx) {
+		const int inst = *(int*)(ctx.esp + 4);
+		const scrVarPub_t* pub = &*gScrVarPub + inst;
+		if (pub->programHunkUser && pub->programBuffer)
+			Com_Printf(0, "[T4M] script program (instance %d): %d KB of %d KB\n", inst,
+				(pub->programHunkUser->current->pos - (int)pub->programBuffer) / 1024, (int)(kScrProgramSize / 1024));
+	});
 }

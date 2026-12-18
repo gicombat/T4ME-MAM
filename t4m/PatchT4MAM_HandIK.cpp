@@ -369,10 +369,11 @@ namespace T4M
 		if (!ok)
 			return false;
 
-		int tagBits[4];
+		int tagBits[8] = {};
+		memset(job->pass1, 0, sizeof(job->pass1));
 		DObjGetHierarchyBits(obj, job->wrist, job->pass1);
 		DObjGetHierarchyBits(obj, job->tag, tagBits);
-		for (int i = 0; i < 4; ++i)
+		for (int i = 0; i < 8; ++i)
 			job->pass1[i] |= tagBits[i];
 		return true;
 	}

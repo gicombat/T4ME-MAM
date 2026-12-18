@@ -581,8 +581,8 @@ namespace T4
 			IDirect3DVertexBuffer9* vb0; //OFS: 0x20 SIZE: 0x4
 			unsigned int vertListCount; //OFS: 0x24 SIZE: 0x4
 			XRigidVertList* vertList; //OFS: 0x28 SIZE: 0x4
-			int partBits[4]; //OFS: 0x2C SIZE: 0x10
-			IDirect3DIndexBuffer9* indexBuffer; //OFS: 0x3C SIZE: 0x4
+			IDirect3DIndexBuffer9* indexBuffer; //OFS: 0x2C SIZE: 0x4
+			int partBits[4]; //OFS: 0x30 SIZE: 0x10 (read at +0x30 by sub_71E040, sub_720D90, sub_6D9B50)
 		};
 		ASSERT_STRUCT_SIZE(XSurface, 0x40);
 		ASSERT_STRUCT_OFFSET(XSurface, tileMode, 0x0);
@@ -598,8 +598,8 @@ namespace T4
 		ASSERT_STRUCT_OFFSET(XSurface, vb0, 0x20);
 		ASSERT_STRUCT_OFFSET(XSurface, vertListCount, 0x24);
 		ASSERT_STRUCT_OFFSET(XSurface, vertList, 0x28);
-		ASSERT_STRUCT_OFFSET(XSurface, partBits, 0x2C);
-		ASSERT_STRUCT_OFFSET(XSurface, indexBuffer, 0x3C);
+		ASSERT_STRUCT_OFFSET(XSurface, indexBuffer, 0x2C);
+		ASSERT_STRUCT_OFFSET(XSurface, partBits, 0x30);
 
 		struct GfxDrawSurfFields
 		{
@@ -4259,6 +4259,35 @@ namespace T4
 		ASSERT_STRUCT_OFFSET(flameTable, flameOnLoopSound, 0x1D4);
 		ASSERT_STRUCT_OFFSET(flameTable, flameCooldownSound, 0x1D8);
 
+		// T4M anim variant (weapon fields animVariant<N>*). type/anim/chance/ammo*/time/addTime/ammoAdd
+		// are parsed; slot and rateTime are filled at load.
+		constexpr int WEAPON_ANIM_VARIANT_COUNT = 16;
+		struct WeaponAnimVariant
+		{
+			const char* type;   //OFS: 0x0  weapon anim field it varies, e.g. "reloadAnim"
+			const char* anim;   //OFS: 0x4
+			int chance;         //OFS: 0x8  percent
+			int ammoMin;        //OFS: 0xC  clip ammo at start
+			int ammoMax;        //OFS: 0x10 -1 = no maximum
+			int time;           //OFS: 0x14 ms, 0 = base
+			int addTime;        //OFS: 0x18 ms, reloads, 0 = base
+			int ammoAdd;        //OFS: 0x1C reloads, 0 = base
+			int slot;           //OFS: 0x20 tree slot varied, 0 = unused
+			int rateTime;       //OFS: 0x24 ms the anim is scaled to
+			int fallback;       //OFS: 0x28 picked only when no other variant of the slot matches
+		};
+		static_assert(sizeof(WeaponAnimVariant) == 0x2C, "WeaponAnimVariant");
+
+		// T4M view model tag hidden by clip ammo (weapon fields clipHideTag<N> / clipHideTag<N>Ammo / clipHideTag<N>Follow).
+		constexpr int WEAPON_CLIP_HIDE_TAG_COUNT = 12;
+		struct WeaponClipHideTag
+		{
+			const char* tag;    //OFS: 0x0
+			int ammo;           //OFS: 0x4 hidden while the clip holds this many rounds or fewer
+			float follow;       //OFS: 0x8 degrees added to clipFollowTag while hidden
+		};
+		static_assert(sizeof(WeaponClipHideTag) == 0xC, "WeaponClipHideTag");
+
 		struct WeaponDef
 		{
 			const char* szInternalName; //OFS: 0x0 SIZE: 0x4
@@ -4757,8 +4786,29 @@ namespace T4
 			const char* sreloadStartEmptyAnim;  //OFS: 0x9F0 SIZE: 0x4
 			snd_alias_list_t* reloadStartEmptySound;       //OFS: 0x9F4 SIZE: 0x4
 			snd_alias_list_t* reloadStartEmptySoundPlayer; //OFS: 0x9F8 SIZE: 0x4
+
+			// T4M alt-mode extensions (+0x4 bytes)
+			int   altModeInHandOnly;            //OFS: 0x9FC SIZE: 0x4
+
+			// T4M anim variants (+0x2C0 bytes)
+			WeaponAnimVariant animVariants[WEAPON_ANIM_VARIANT_COUNT]; //OFS: 0xA00 SIZE: 0x2C0
+
+			// T4M clip hide tags (+0xA4 bytes)
+			WeaponClipHideTag clipHideTags[WEAPON_CLIP_HIDE_TAG_COUNT]; //OFS: 0xCC0 SIZE: 0x90
+			const char* clipFollowTag;      //OFS: 0xD50 SIZE: 0x4 view model tag turned by the hidden tags' follow angles
+			const char* clipFollowAxis;     //OFS: 0xD54 SIZE: 0x4 its local axis, "x" / "y" / "z"
+			FxEffectDef* clipHideEffect;    //OFS: 0xD58 SIZE: 0x4 view effect when a tag hides outside a reload
+			const char* clipHideEffectTag;  //OFS: 0xD5C SIZE: 0x4 view model tag it is bolted to
+			snd_alias_list_t* clipHideSound; //OFS: 0xD60 SIZE: 0x4 played on the player at the same time
+
+			// T4M clip spin (+0x10 bytes)
+			const char* clipSpinTag;        //OFS: 0xD64 SIZE: 0x4 view model tag turned by the rounds fired from the clip
+			const char* clipSpinAxis;       //OFS: 0xD68 SIZE: 0x4 its local axis, "x" / "y" / "z"
+			float clipSpinDegrees;          //OFS: 0xD6C SIZE: 0x4 turn from a full clip to an empty one
+			float clipSpinOffset;           //OFS: 0xD70 SIZE: 0x4 turn of a full clip from the model pose
 		};
-		ASSERT_STRUCT_SIZE(WeaponDef, 0x9FC);
+		ASSERT_STRUCT_SIZE(WeaponDef, 0xD74);
+		ASSERT_STRUCT_OFFSET(WeaponDef, altModeInHandOnly, 0x9FC);
 		ASSERT_STRUCT_OFFSET(WeaponDef, closedBolt, 0x9DC);
 		ASSERT_STRUCT_OFFSET(WeaponDef, iReloadAmmoAddEmpty, 0x9E0);
 		ASSERT_STRUCT_OFFSET(WeaponDef, iReloadStartEmptyTime, 0x9E4);

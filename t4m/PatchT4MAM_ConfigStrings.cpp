@@ -153,7 +153,7 @@ using namespace T4::engine;
 
 namespace T4_Reconstructed
 {
-    // String pool base = T4::engine::gScrMemTreePub->mt_buffer (dword_3702390). CS text = base + handle*0xC + 4.
+    // CS text = T4M::MT_NodePtr(0, handle) + 4 (memory-tree node size is 24 once T4M enlarged it).
 
     static const char* cs_assertToken = nullptr;// unk_887664 (length-prefixed)
     static const char  cs_empty[1] = { 0 };                            // chaîne vide locale
@@ -175,7 +175,6 @@ namespace T4_Reconstructed
     static const int CLIENT_STRIDE  = 0x58D30;
     static const char* ERR_BAD_INDEX = nullptr;// "SV_SetConfigstring: bad index %i"
     static const char* ERR_BIG_BUNDLE = nullptr;// "…big config string…"
-    #define CS_STRPOOL ((unsigned char*)T4::engine::gScrMemTreePub->mt_buffer)
     static unsigned char** p_23D5C30 = nullptr;
     #define CS_SVS_PTR (*p_23D5C30)
 
@@ -191,7 +190,7 @@ namespace T4_Reconstructed
         if ((handle & 0xFFFF) == 0) { cs_strncpyz(dst, cs_empty, dstSize - 1); dst[dstSize - 1] = 0; return; }
         if (handle == 0)            { cs_strncpyz(dst, (const char*)0, dstSize - 1); dst[dstSize - 1] = 0; return; }
 
-        const char* src = (const char*)(CS_STRPOOL + handle * 0xC + 4);
+        const char* src = (const char*)(T4M::MT_NodePtr(0, handle) + 4);
         cs_strncpyz(dst, src, dstSize - 1);
         dst[dstSize - 1] = 0;
     }
@@ -346,7 +345,7 @@ namespace T4_Reconstructed
             if (str == 0) str = cs_empty;
 
             // skip si le nouveau texte == l'ancien
-            const char* oldText = (const char*)(CS_STRPOOL + oldHandle * 0xC + 4);
+            const char* oldText = (const char*)(T4M::MT_NodePtr(0, oldHandle) + 4);
             if (strcmp(str, oldText) == 0) continue;
 
             // pré-libère l'ancien handle, internalise le nouveau, écrit la table
@@ -654,7 +653,7 @@ namespace T4_Reconstructed
         }
     }
     static inline const char* gs_csText(unsigned short handle) {
-        return handle ? (const char*)(CS_STRPOOL + (unsigned)handle * 0xC + 4)
+        return handle ? (const char*)(T4M::MT_NodePtr(0, (unsigned)handle) + 4)
                       : (const char*)0;                  // vanilla: ecx=0 when handle==0
     }
 
@@ -1523,12 +1522,11 @@ extern "C" void __cdecl T4M_DumpConfigStrings(int start, int end)
 {
     if (start < 0)                start = 0;
     if (end < 0 || end > g_maxCS) end   = g_maxCS;
-    unsigned char* pool = CS_STRPOOL;   // = T4::engine::gScrMemTreePub->mt_buffer
     int count = 0, totalLen = 0, models = 0;
     for (int i = start; i < end; ++i) {
         unsigned short handle = g_csTable[i];
         if (handle == 0 || handle == *g_csSentinel) continue;        // empty slot
-        const char* text = (const char*)(pool + (unsigned)handle * 0xC + 4);
+        const char* text = (const char*)(T4M::MT_NodePtr(0, (unsigned)handle) + 4);
         int len = (int)strlen(text);
         bool isModel = (i >= g_modelCsBase && i < g_modelCsBase + g_maxModels);
         if (isModel) ++models;

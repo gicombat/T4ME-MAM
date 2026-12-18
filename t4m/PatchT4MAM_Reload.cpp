@@ -23,10 +23,16 @@ using namespace T4::game;
 namespace
 {
 	// @new
+	bool ClosedBolt(const WeaponDef* weapDef)
+	{
+		return T4M::WeaponDef_HasT4MFields(weapDef) && weapDef->closedBolt;
+	}
+
+	// @new
 	int ClipCapacity(const WeaponDef* weapDef, int clip)
 	{
 		const int clipSize = BG_GetClipSize(weapDef);
-		if (weapDef->closedBolt && clip > 0)
+		if (ClosedBolt(weapDef) && clip > 0)
 			return clipSize + 1;
 		return clipSize;
 	}
@@ -34,7 +40,7 @@ namespace
 	// @new
 	int ReloadAmmoAddFor(const WeaponDef* weapDef, int clip)
 	{
-		if (!clip && !weapDef->bSegmentedReload && weapDef->iReloadAmmoAddEmpty)
+		if (!clip && !weapDef->bSegmentedReload && T4M::WeaponDef_HasT4MFields(weapDef) && weapDef->iReloadAmmoAddEmpty)
 			return weapDef->iReloadAmmoAddEmpty;
 		return weapDef->iReloadAmmoAdd;
 	}
@@ -43,7 +49,7 @@ namespace
 	// whose capacity covers the loaded count. Gameplay never sees the copy.
 	const WeaponDef* HudClipWeaponDef(const cg_s* cgameGlob, const WeaponDef* weapDef)
 	{
-		if (!weapDef->closedBolt)
+		if (!ClosedBolt(weapDef))
 			return weapDef;
 
 		const int clip = cgameGlob->predictedPlayerState.ammoclip[weapDef->iClipIndex];
@@ -68,7 +74,7 @@ namespace
 	// found at least one reloadStartEmpty* field authored.
 	bool HasEmptyStart(const WeaponDef* weapDef)
 	{
-		return weapDef->iReloadStartEmptyTime != 0;
+		return T4M::WeaponDef_HasT4MFields(weapDef) && weapDef->iReloadStartEmptyTime != 0;
 	}
 
 	// @new
@@ -105,6 +111,18 @@ namespace
 	{
 		return (bits[(int)index >> 5] & (1u << (index & 0x1F))) != 0;
 	}
+
+	// @new — the reload variant pmove chose replaces the reload / add times it authors.
+	void ApplyReloadVariantTimes(const playerState_s* ps, const WeaponDef* weapDef, int& reloadTime, int& addTime)
+	{
+		const WeaponAnimVariant* variant = T4M::AnimVariant_ActiveReload(ps, weapDef);
+		if (!variant)
+			return;
+		if (variant->time)
+			reloadTime = variant->time;
+		if (variant->addTime)
+			addTime = variant->addTime;
+	}
 }
 
 namespace T4M
@@ -136,7 +154,10 @@ namespace T4M
 		}
 		else
 		{
-			const int reloadAmmoAdd = ReloadAmmoAddFor(weapDef, clip);
+			int reloadAmmoAdd = ReloadAmmoAddFor(weapDef, clip);
+			const WeaponAnimVariant* variant = AnimVariant_ActiveReload(ps, weapDef);
+			if (variant && variant->ammoAdd)
+				reloadAmmoAdd = variant->ammoAdd;
 			if (reloadAmmoAdd && reloadAmmoAdd < BG_GetClipSize(weapDef) && ammoAdd > reloadAmmoAdd)
 				ammoAdd = reloadAmmoAdd;
 		}
@@ -148,6 +169,27 @@ namespace T4M
 		ps->ammoclip[clipIndex] += ammoAdd;
 
 		AddPlayerEvent(ps, EV_RELOAD_ADDAMMO, 0);
+	}
+
+	// @new — rounds PM_ReloadClip will still add to the reload in progress (0 once added).
+	extern "C" int __cdecl Reload_PendingAmmoAdd(const playerState_s* ps)
+	{
+		if ((ps->weaponstate != WEAPON_RELOADING && ps->weaponstate != WEAPON_RELOADING_INTERUPT) || ps->weaponDelay <= 0)
+			return 0;
+
+		const WeaponDef* weapDef = bg_weaponDefs[ps->weapon];
+		const int clip = ps->ammoclip[weapDef->iClipIndex];
+		int ammoAdd = ClipCapacity(weapDef, clip) - clip;
+		if (ammoAdd > ps->ammo[weapDef->iAmmoIndex])
+			ammoAdd = ps->ammo[weapDef->iAmmoIndex];
+
+		int reloadAmmoAdd = ReloadAmmoAddFor(weapDef, clip);
+		const WeaponAnimVariant* variant = AnimVariant_ActiveReload(ps, weapDef);
+		if (variant && variant->ammoAdd)
+			reloadAmmoAdd = variant->ammoAdd;
+		if (reloadAmmoAdd && reloadAmmoAdd < BG_GetClipSize(weapDef) && ammoAdd > reloadAmmoAdd)
+			ammoAdd = reloadAmmoAdd;
+		return ammoAdd > 0 ? ammoAdd : 0;
 	}
 
 	// @wrapper — usercall(ps@esi). Only caller: sub_41F4E0.
@@ -215,7 +257,7 @@ namespace T4M
 		if (ammomove > ps->ammo[ammoIndex])
 			ammomove = ps->ammo[ammoIndex];
 
-		if (weapDef->closedBolt && ammomove < 0)
+		if (ClosedBolt(weapDef) && ammomove < 0)
 			ammomove = 0;
 
 		if (ammomove)
@@ -276,7 +318,7 @@ namespace T4M
 			ps->ammo[ammoIndex] = maxWeaponAmmo;
 
 		const int clipSize = BG_GetClipSize(weapDef);
-		const int clipLimit = weapDef->closedBolt ? clipSize + 1 : clipSize;
+		const int clipLimit = ClosedBolt(weapDef) ? clipSize + 1 : clipSize;
 		if (ps->ammoclip[clipIndex] > clipLimit)
 			ps->ammoclip[clipIndex] = clipLimit;
 
@@ -441,6 +483,7 @@ namespace T4M
 				if (weapDef->reloadEmptyAddTime)
 					addTime = weapDef->reloadEmptyAddTime;
 			}
+			ApplyReloadVariantTimes(ps, weapDef, reloadTime, addTime);
 			if (addTime && addTime < reloadTime)
 				reloadTime = addTime;
 		}
@@ -508,6 +551,7 @@ namespace T4M
 				if (weapDef->reloadEmptyAddTime)
 					addTime = weapDef->reloadEmptyAddTime;
 			}
+			ApplyReloadVariantTimes(ps, weapDef, reloadTime, addTime);
 			if (addTime && addTime < reloadTime)
 				reloadTime = addTime;
 		}
@@ -723,9 +767,18 @@ namespace T4M
 			slot = 0x25 + (vmAnim - 0x20);
 		else if (vmAnim == VM_ANIM_RELOAD_START_EMPTY)
 			slot = VM_SLOT_RELOAD_START_EMPTY;
+		else if (vmAnim >= VM_ANIM_VARIANT_BASE && vmAnim < VM_ANIM_VARIANT_BASE + WEAPON_ANIM_VARIANT_COUNT)
+			slot = VM_SLOT_VARIANT_BASE + (vmAnim - VM_ANIM_VARIANT_BASE);
 		else
 			return false;
 
+		return ViewmodelChooser_PlaySlot(ps, weaponHandle, slot, false);
+	}
+
+	// @new — body of a vanilla chooser case for a T4M tree slot. idle = cases 0/1 (vm-anim 0 waits
+	// until every slot has settled; 1 blends in), with the anim variant slots in the wait.
+	extern "C" bool __cdecl ViewmodelChooser_PlaySlot(playerState_s* ps, void* weaponHandle, int slot, bool idle)
+	{
 		void* tree = *(void**)weaponHandle;
 		const unsigned int weapIdx = (ps->weapFlags & 2) ? ps->offHandIndex : ps->weapon;
 		const WeaponDef* weapDef = bg_weaponDefs[weapIdx];
@@ -746,7 +799,24 @@ namespace T4M
 		if (ps->weapAnim == *lastAnim && weapIdx == *cg_lastViewmodelAnimWeapon.get())
 			return true;
 
-		CG_ViewmodelAnim_SetSlotBlend(slot, weapIdx, tree, 0.0f);
+		float blend = 0.0f;
+		if (idle)
+		{
+			void* anims = *(void**)tree;
+			for (int s = 1; s < VM_SLOT_COUNT; ++s)
+			{
+				if (s > 0x20 && (s < VM_SLOT_VARIANT_BASE || !WeaponDef_HasT4MFields(weapDef) || !weapDef->animVariants[s - VM_SLOT_VARIANT_BASE].slot))
+					continue;
+				if (CG_ViewmodelAnim_SlotSettled(anims, s))
+					continue;
+				*lastAnim = -1;
+				if (!(ps->weapAnim & 1))
+					return true;
+				blend = *cg_viewmodelIdleBlendTime.get();
+			}
+		}
+
+		CG_ViewmodelAnim_SetSlotBlend(slot, weapIdx, tree, blend);
 		*lastAnim = ps->weapAnim;
 		*cg_lastViewmodelAnimWeapon.get() = weapIdx;
 		return true;
@@ -780,7 +850,8 @@ namespace T4M
 		case WEAPON_RELOAD_START_INTERUPT:
 		{
 			snd_alias_list_t* start = isPlayerView ? weapDef->reloadStartSoundPlayer : weapDef->reloadStartSound;
-			snd_alias_list_t* startEmpty = isPlayerView ? weapDef->reloadStartEmptySoundPlayer : weapDef->reloadStartEmptySound;
+			snd_alias_list_t* startEmpty = !WeaponDef_HasT4MFields(weapDef) ? nullptr
+				: isPlayerView ? weapDef->reloadStartEmptySoundPlayer : weapDef->reloadStartEmptySound;
 			CG_StopEntitySoundAlias(localClientNum, entnum, start);
 			if (startEmpty && startEmpty != start)
 				CG_StopEntitySoundAlias(localClientNum, entnum, startEmpty);

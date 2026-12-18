@@ -11,6 +11,7 @@
 #include "t4_headers.h"
 #include "T4.h"
 #include <string>
+#include <safetyhook.hpp>
 
 vec4_t whiteColor = { 8.0f, 8.0f, 8.0f, 1.0f };
 
@@ -294,8 +295,11 @@ void Cmd_Init_T4()
 	T4M::Cmd_AddCommand("listassetcaps", T4M::ListAssetCaps);
 	T4M::Cmd_AddCommand("addrmapcheck", AddrMapCheck_f);
 	T4M::Cmd_AddCommand("sl_dump", T4M::SL_DumpStrings_f);
+	T4M::Cmd_AddCommand("bonelimit_ab", T4M::BoneLimit_PoseAB_f);
 	T4M::Cmd_AddCommand("sling_info", T4M::Sling_Info_f);
 	T4M::Cmd_AddCommand("ik_hand_info", T4M::HandIK_Info_f);
+	T4M::Cmd_AddCommand("watch_info", T4M::Watch_Info_f);
+	T4M::Cmd_AddCommand("smodel_info", T4M::StaticModelLimit_Info_f);
 }
 
 void ShitTest()
@@ -344,6 +348,28 @@ void PatchT4_GetGEnts()
 
 void PatchT4_Console()
 {
+	// observation only: who overran the engine's va() (sub_5F6D80, 16 x 1024 bytes); its Com_Error follows unchanged.
+	// At the error site: [esp] saved esi, [esp+4] return address, [esp+8] format; esi = the truncated text
+	static auto va_overrun_hook = safetyhook::create_mid(T4M::GetAddress("Com_FormatMsg_overrun"), [](SafetyHookContext& ctx)
+	{
+		const uintptr_t ret = *reinterpret_cast<uintptr_t*>(ctx.esp + 4);
+		const char* fmt = *reinterpret_cast<const char**>(ctx.esp + 8);
+		const char* text = reinterpret_cast<const char*>(ctx.esi);
+		T4::engine::Com_Printf(0, "^1va() overrun: call at 0x%08X, format \"%.160s\", text \"%.160s\"\n",
+			static_cast<unsigned>(ret - 5), fmt ? fmt : "(null)", text ? text : "(null)");
+		// a script error message (cannot concat...): the server script stack, as the runtime error print does
+		T4::engine::scrVmPub_t* vm = T4::engine::gScrVmPub;
+		if (vm && vm->function_count > 0 && vm->function_count <= 32)
+		{
+			for (int i = vm->function_count - 1; i >= 0; --i)
+			{
+				T4::engine::Com_Printf(0, "^1  script frame %i:\n", i);
+				T4::engine::Scr_PrintPrevCodePos(vm->function_frame_start[i].fs.pos, T4::engine::SCRIPTINSTANCE_SERVER,
+					T4::engine::CON_CHANNEL_DONT_FILTER, 0);
+			}
+		}
+	});
+
 	con_external = T4::dvar::Dvar_RegisterBool(0, "con_external", T4::dvar::DVAR_FLAG_ARCHIVE, "Enable the external console (requires restart).");
 	enable_scoreboard = T4::dvar::Dvar_RegisterBool(0, "enable_scoreboard", T4::dvar::DVAR_FLAG_ARCHIVE, "Enable the scoreboard in solo play (requires restart).");
 	disable_intro = T4::dvar::Dvar_RegisterBool(0, "disable_intro", T4::dvar::DVAR_FLAG_ARCHIVE, "Show the intro video.");
@@ -374,6 +400,16 @@ void PatchT4_Console()
 	sling_iterations = T4::dvar::Dvar_RegisterInt(4, "sling_iterations", 1, 16, T4::dvar::DVAR_FLAG_NONE, "Sling length-constraint iterations per step.");
 	sling_resetDist = T4::dvar::Dvar_RegisterFloat("sling_resetDist", 48.0f, 1.0f, 1024.0f, T4::dvar::DVAR_FLAG_NONE, "Anchor jump in one frame that snaps the sling back to its modeled shape.");
 	sling_collide = T4::dvar::Dvar_RegisterBool(1, "sling_collide", T4::dvar::DVAR_FLAG_NONE, "Keep the sling out of the carrier's torso, arms and thighs, and out of the weapon (LOD0 geometry).");
+	sling_vmInertia = T4::dvar::Dvar_RegisterFloat("sling_vmInertia", 0.2f, 0.0f, 1.0f, T4::dvar::DVAR_FLAG_NONE, "Viewmodel sling: share of the view motion it lags behind. 1 = world physics, 0 = only gravity and animations move it.");
+	sling_vmStiffness = T4::dvar::Dvar_RegisterFloat("sling_vmStiffness", 0.005f, 0.0f, 1.0f, T4::dvar::DVAR_FLAG_NONE, "Viewmodel sling: sling_stiffness for the viewmodel (lower = hangs more with the view pitch).");
+	cg_thirdPersonShoulderRange = T4::dvar::Dvar_RegisterFloat("cg_thirdPersonShoulderRange", 60.0f, 0.0f, 512.0f, T4::dvar::DVAR_FLAG_ARCHIVE, "cg_thirdPerson 3: camera distance behind the eye.");
+	cg_thirdPersonShoulderSide = T4::dvar::Dvar_RegisterFloat("cg_thirdPersonShoulderSide", 18.0f, 0.0f, 128.0f, T4::dvar::DVAR_FLAG_ARCHIVE, "cg_thirdPerson 3: camera offset to the shoulder (sprint while aiming and standing still swaps it).");
+	cg_thirdPersonShoulderUp = T4::dvar::Dvar_RegisterFloat("cg_thirdPersonShoulderUp", 6.0f, -64.0f, 64.0f, T4::dvar::DVAR_FLAG_ARCHIVE, "cg_thirdPerson 3: camera height above the eye.");
+	// 0x1000: setsaveddvar only (0x516B15), saved in savegames (sub_5EFD10), reset at map start (sub_501810)
+	watch_clock = T4::dvar::Dvar_RegisterFloat("watch_clock", -1.0f, -1.0f, 1440.0f, T4::dvar::DVAR_FLAG_CHANGEABLE_RESET, "Player's wristwatch: minutes since midnight when gettime() is 0 (setsaveddvar at level start). -1 = PC clock.");
+	watch_beat = T4::dvar::Dvar_RegisterInt(5, "watch_beat", 0, 10, T4::dvar::DVAR_FLAG_ARCHIVE, "Player's wristwatch: steps of the hands per second (5 = 18,000 beats/h movement). 0 = continuous.");
+	// 0x1000: the only flag setsaveddvar accepts (0x516B15); setdvar refuses any engine dvar
+	trigger_useRadius = T4::dvar::Dvar_RegisterFloat("trigger_useRadius", 72.0f, 0.0f, 512.0f, T4::dvar::DVAR_FLAG_CHANGEABLE_RESET,"Eye to centre distance under which a trigger_use, a weapon or a usable entity is offered (vanilla 72; CoD3 100).");
 	ik_hand_enable = T4::dvar::Dvar_RegisterBool(1, "ik_hand_enable", T4::dvar::DVAR_FLAG_ARCHIVE, "Move the left hand of actors onto tag_ik_hand_left of their weapon. 0 = vanilla pose.");
 	ik_hand_rFull = T4::dvar::Dvar_RegisterFloat("ik_hand_rFull", 5.0f, 0.0f, 50.0f, T4::dvar::DVAR_FLAG_NONE, "Left-hand IK at full weight while the animated wrist is within this distance of the weapon axis.");
 	ik_hand_rZero = T4::dvar::Dvar_RegisterFloat("ik_hand_rZero", 6.5f, 0.0f, 50.0f, T4::dvar::DVAR_FLAG_NONE, "Left-hand IK off beyond this distance of the animated wrist to the weapon axis.");
@@ -383,6 +419,10 @@ void PatchT4_Console()
 	ik_hand_tagRotX = T4::dvar::Dvar_RegisterFloat("ik_hand_tagRotX", 0.0f, -180.0f, 180.0f, T4::dvar::DVAR_FLAG_NONE, "Tuning: turn tag_ik_hand_left about its own X (degrees, on top of the -90 tag convention), before Y and Z.");
 	ik_hand_tagRotY = T4::dvar::Dvar_RegisterFloat("ik_hand_tagRotY", 0.0f, -180.0f, 180.0f, T4::dvar::DVAR_FLAG_NONE, "Tuning: turn tag_ik_hand_left about its own Y (degrees), after X.");
 	ik_hand_tagRotZ = T4::dvar::Dvar_RegisterFloat("ik_hand_tagRotZ", 0.0f, -180.0f, 180.0f, T4::dvar::DVAR_FLAG_NONE, "Tuning: turn tag_ik_hand_left about its own Z (degrees), after X and Y.");
+	turret_debug = T4::dvar::Dvar_RegisterBool(0, "turret_debug", T4::dvar::DVAR_FLAG_NONE, "Print, once per second per AI turret: aim point, target eye, pitch row and pitch cap (observation only).");
+	clipHide_debug = T4::dvar::Dvar_RegisterBool(0, "clipHide_debug", T4::dvar::DVAR_FLAG_NONE, "Print each change of the view weapon's clip with its clipHideEffect / clipHideSound and what is played (observation only).");
+	clipHide_debugTest = T4::dvar::Dvar_RegisterBool(0, "clipHide_debugTest", T4::dvar::DVAR_FLAG_NONE, "With clipHide_debug: play the weapon's viewFlashEffect and pickupSoundPlayer in place of clipHideEffect / clipHideSound.");
+	fx_drawModelsWithViewModel = T4::dvar::Dvar_RegisterBool(1, "fx_drawModelsWithViewModel", T4::dvar::DVAR_FLAG_NONE, "Draw FX model elements flagged drawWithViewModel in the view model depth range, like the gun and hands. 0 = vanilla: drawn as world models, hidden behind the view model.");
 
 	*(BYTE*)T4M::GetAddress("ingame_console_enable") = 0xEB; // force enable ingame console
 	FilterConsoleSpam();

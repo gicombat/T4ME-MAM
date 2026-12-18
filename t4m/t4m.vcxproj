@@ -127,6 +127,7 @@ popd</Command>
     <ClInclude Include="Hooking.h" />
     <ClInclude Include="include\cod\actor.hpp" />
     <ClInclude Include="include\cod\turret.hpp" />
+    <ClInclude Include="include\cod\sound.hpp" />
     <ClInclude Include="include\cod\animation.hpp" />
     <ClInclude Include="include\cod\bgame.hpp" />
     <ClInclude Include="include\cod\cgame.hpp" />
@@ -149,6 +150,7 @@ popd</Command>
     <ClInclude Include="include\cod\db.hpp" />
     <ClInclude Include="include\cod\dvars.hpp" />
     <ClInclude Include="include\cod\fs.hpp" />
+    <ClInclude Include="include\cod\ui.hpp" />
     <ClInclude Include="include\cod\enums.hpp" />
     <ClInclude Include="include\cod\game.hpp" />
     <ClInclude Include="include\cod\animation.hpp" />
@@ -201,7 +203,12 @@ popd</Command>
     <ClCompile Include="PatchT4MAM_WeaponState.cpp" />
     <ClCompile Include="PatchT4MAM_WeaponDef.cpp" />
     <ClCompile Include="PatchT4MAM_LowReady.cpp" />
+    <ClCompile Include="PatchT4MAM_ActorModelDiag.cpp" />
+    <ClCompile Include="PatchT4MAM_WeaponAltMode.cpp" />
     <ClCompile Include="PatchT4MAM_Reload.cpp" />
+    <ClCompile Include="PatchT4MAM_AnimVariants.cpp" />
+    <ClCompile Include="PatchT4MAM_ClipHideTags.cpp" />
+    <ClCompile Include="PatchT4MAM_FxViewModel.cpp" />
     <ClCompile Include="PatchT4MemoryLimits.cpp" />
     <ClCompile Include="PatchT4MAM_Override.cpp" />
     <ClCompile Include="PatchT4MAM_SysError.cpp" />
@@ -215,8 +222,17 @@ popd</Command>
     <ClCompile Include="PatchT4Mem.cpp" />
     <ClCompile Include="PatchT4MAM_ActorLimit.cpp" />
     <ClCompile Include="PatchT4MAM_ScriptStrings.cpp" />
+    <ClCompile Include="PatchT4MAM_ScriptPrecache.cpp" />
+    <ClCompile Include="PatchT4MAM_AnimCmdNet.cpp" />
     <ClCompile Include="PatchT4MAM_WeaponSling.cpp" />
     <ClCompile Include="PatchT4MAM_DObjPose.cpp" />
+    <ClCompile Include="PatchT4MAM_ViewWatch.cpp" />
+    <ClCompile Include="PatchT4MAM_ThirdPerson.cpp" />
+    <ClCompile Include="PatchT4MAM_BoneLimit.cpp" />
+    <ClCompile Include="PatchT4MAM_StaticModelLimit.cpp" />
+    <ClCompile Include="PatchT4MAM_RigidWetness.cpp" />
+    <ClCompile Include="PatchT4MAM_ModArena.cpp" />
+    <ClCompile Include="PatchT4MAM_UseRadius.cpp" />
     <ClCompile Include="PatchT4MAM_HandIK.cpp" />
     <ClCompile Include="PatchT4MAM_ActorSentientInfo.cpp" />
     <ClCompile Include="PatchT4MAM_CompassActors.cpp" />

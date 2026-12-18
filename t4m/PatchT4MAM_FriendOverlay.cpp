@@ -4,7 +4,8 @@
 // Component: clientdll
 // Purpose: Friendly-name overlay. Reconstruction of
 //          G_UpdateFriendlyOverlay (sub_561D30) + health-based
-//          coloring of the displayed name.
+//          coloring of the displayed name + cg_drawHUD gate on
+//          CG_DrawFriendOverlay.
 //
 // RE   : "Claude R&D/T4M CoD WaW/analysis/friendly_name_overlay_RE.md"
 // Plan : "Claude R&D/T4M CoD WaW/plans/plan_friendly_name_health_color.md"
@@ -23,7 +24,7 @@
 //
 // Vanilla symbols come from the cod/ headers, the T4M dvars from T4.h
 // (registered in PatchT4_Console). Nothing is resolved with T4M::GetAddress
-// here except the detour target itself.
+// here except the detour target and the CG_Draw2D call site.
 // ==========================================================
 
 #include "StdInc.h"
@@ -52,7 +53,7 @@ namespace
 	{
 		if (!id)
 			return nullptr;
-		return (const char*)gScrMemTreePub->mt_buffer + id * 12 + 4;
+		return T4M::MT_NodePtr(0, id) + 4;
 	}
 
 	// @new — per-entity opt-in read from the GSC variable table.
@@ -324,6 +325,16 @@ namespace T4M
 			retn
 		}
 	}
+
+	// @modified — replaces CG_Draw2D's call to CG_DrawFriendOverlay (0x438928), which vanilla makes
+	// before its cg_drawHUD / hud_drawHUD test; applies that test to the overlay too.
+	extern "C" void __cdecl CG_DrawFriendOverlay_HudGated(int localClientNum)
+	{
+		if (!(*cg_drawHUD)->current.boolean || !(*hud_drawHUD)->current.boolean)
+			return;
+
+		CG_DrawFriendOverlay(localClientNum);
+	}
 }
 
 // ---------------------------------------------------------------------------
@@ -332,6 +343,9 @@ namespace T4M
 // ---------------------------------------------------------------------------
 void PatchT4MAM_FriendOverlay()
 {
+	if (const uintptr_t site = T4M::GetAddress("CG_Draw2D_DrawFriendOverlay_site"))
+		Memory::VP::InjectHook(site, T4M::CG_DrawFriendOverlay_HudGated);
+
 	const uintptr_t target = T4M::GetAddress("G_UpdateFriendlyOverlay");
 	if (!target)
 		return;

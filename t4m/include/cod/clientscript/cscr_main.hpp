@@ -112,6 +112,7 @@ namespace T4
 		}
 
 		// WaW sub_689C60 — usercall(file@ecx, inst@edx) -> uint@eax ; no stack args
+		// DETOURED — see T4_Reconstructed::Scr_LoadScript (PatchT4MAM_ScriptPrecache.cpp).
 		inline unsigned int Scr_LoadScript(const char* file, scriptInstance_t inst)
 		{
 			static void* fn = reinterpret_cast<void*>(T4M::GetAddress("Scr_LoadScript"));

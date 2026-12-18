@@ -15,6 +15,13 @@
 #pragma comment(lib, "winmm.lib")
 
 bool IsUsingVulkan;
+
+unsigned int T4M::mtNodeSize = 12;
+
+char* T4M::MT_NodePtr(int inst, unsigned int node)
+{
+	return reinterpret_cast<char*>((&T4::engine::gScrMemTreePub)[inst].mt_buffer) + node * mtNodeSize;
+}
 dvar_t* censored_ver;
 dvar_t* loadout_preset_usa;
 dvar_t* loadout_preset_rus;
@@ -45,6 +52,14 @@ dvar_t* sling_stiffness;
 dvar_t* sling_iterations;
 dvar_t* sling_resetDist;
 dvar_t* sling_collide;
+dvar_t* sling_vmInertia;
+dvar_t* sling_vmStiffness;
+dvar_t* cg_thirdPersonShoulderRange;
+dvar_t* cg_thirdPersonShoulderSide;
+dvar_t* cg_thirdPersonShoulderUp;
+dvar_t* watch_clock;
+dvar_t* watch_beat;
+dvar_t* trigger_useRadius;
 dvar_t* ik_hand_enable;
 dvar_t* ik_hand_rFull;
 dvar_t* ik_hand_rZero;
@@ -54,6 +69,10 @@ dvar_t* ik_hand_slide;
 dvar_t* ik_hand_tagRotX;
 dvar_t* ik_hand_tagRotY;
 dvar_t* ik_hand_tagRotZ;
+dvar_t* turret_debug;
+dvar_t* clipHide_debug;
+dvar_t* clipHide_debugTest;
+dvar_t* fx_drawModelsWithViewModel;
 
 
 namespace T4
@@ -400,7 +419,8 @@ void T4M::Cmd_AddCommand(const char* cmd_name, xcommand_t function)
 void* T4M::DB_ReallocXAssetPool(XAssetType type, unsigned int size)
 {
 	int elSize = T4M::DB_GetXAssetTypeSize(type);
-	void* poolEntry = malloc(size * elSize);
+	// Pool layout is { freeHead; entries[size] } (init handlers, e.g. sub_48FE00).
+	void* poolEntry = malloc(sizeof(void*) + size * elSize);
 	T4::DB_XAssetPool[type] = poolEntry;
 	T4::g_poolSize[type] = size;
 	return poolEntry;
@@ -1414,7 +1434,7 @@ T4::engine::XAssetEntry* T4_Reconstructed::DB_LinkXAssetEntry(int type, const ch
 	int stringIdx = T4::engine::SL_GetStringOfSize(T4::engine::SCRIPTINSTANCE_SERVER, name, 4, nameLen);
 	const char* stringAddr = nullptr;
 	if (stringIdx != 0)
-		stringAddr = (const char*)T4::engine::gScrMemTreePub->mt_buffer + stringIdx * 12 + 4;
+		stringAddr = T4M::MT_NodePtr(T4::engine::SCRIPTINSTANCE_SERVER, stringIdx) + 4;
 	T4::DB_XAssetSetNameHandlers[entry->asset.type](&entry->asset.header, stringAddr);
 
 	// 7. Mark inuse; return entry
@@ -1890,7 +1910,7 @@ static bool DB_CurrentThreadIsAltDb()
 //      rewind the recursion via sub_6F6E70 and bail out.
 //
 //   4. Enter the update-critical region:
-//        - sub_48F980 (pre-flush clear: R_ClearScene / CL_ClearState / …)
+//        - sub_48F980 (pre-flush clear: DB_SaveSounds / CL_ClearState / …)
 //        - DB_WriterAcquire (sub_48D020) with esi=g_dbReaderCount
 //
 //   5. For each queued entry g_copyInfo[i]:

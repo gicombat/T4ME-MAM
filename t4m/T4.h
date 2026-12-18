@@ -124,11 +124,9 @@ namespace T4
 	typedef void(*DB_RemoveZoneEntry_t)(XZoneLoadedEntry* entry);
 	typedef void(*DB_ZoneEntryCleanup_t)();
 	typedef void(*DB_FreeXZoneMemory_t)();
-	typedef void(*R_BeginRegistration_t)();
 	typedef void(*CL_BeginRegistration_t)();
 	typedef void(*Hunk_BeginRegistration_t)();
 	typedef void(*DB_SyncAssets_t)();
-	typedef void(*R_ClearScene_t)();
 	typedef void(*CL_ClearState_t)();
 	typedef void(*Hunk_ClearTempMemory_t)(int handle);
 	typedef void(*DB_AddZonesToQueue_t)(XZoneInfo* zones, int count);
@@ -150,12 +148,12 @@ namespace T4
 	typedef void* (*Scr_GetFunction_t)(const char **pName, int *type);
 	typedef void* (*CScr_GetFunction_t)(const char **pName, int *type);
 	typedef void* (*CScr_GetMethod_t)(const char **pName, int *type);
+	typedef int(__cdecl * Actor_GetMethod_t)(const char **pName);
+	typedef int(__cdecl * Sentient_GetMethod_t)(const char **pName);
 	typedef int(__cdecl * Player_GetMethod_t)(const char **pName);
 	typedef int(__cdecl * ScriptEnt_GetMethod_t)(const char **pName);
 	typedef int(__cdecl * ScriptVehicle_GetMethod_t)(const char **pName);
 	typedef int(__cdecl * HudElem_GetMethod_t)(const char **pName);
-	typedef int(__cdecl * Helicopter_GetMethod_t)(const char **pName);
-	typedef int(__cdecl * Actor_GetMethod_t)(const char **pName);
 	typedef int(__cdecl * BuiltIn_GetMethod_t)(const char **pName, int *type);
 
 	// dvar
@@ -436,6 +434,10 @@ void Actor_EntInfo(T4::engine::gentity_s* self, float* source);
 		// @modified — sub_56B420 / CoD4 turret_canuse_auto (cdecl, detoured directly).
 		int turret_canuse_auto(T4::engine::gentity_s* self, T4::engine::actor_s* actor);
 
+		// @modified — sub_56B7A0 / CoD4 turret_canuse_manual (enemy radius 150). Reached through
+		//   T4M::turret_canuse_manual_Wrapper (usercall actor@edx).
+		int turret_canuse_manual(T4::engine::gentity_s* self, T4::engine::actor_s* actor);
+
 		// @modified — GSC methods (BuiltinMethod, plain __cdecl, no wrapper). sentientInfo via
 		//   T4M::Actor_SentientInfo. 0x4DE2E0 "clearenemy", 0x4DEC10 "isknownenemyinradius",
 		//   0x566E80 "getclosestenemysqdist".
@@ -444,6 +446,10 @@ void Actor_EntInfo(T4::engine::gentity_s* self, float* source);
 		void                    ActorCmd_IsKnownEnemyInRadius(scr_entref_t entref);
 
 		void                    SentientCmd_GetClosestEnemySqDist(scr_entref_t entref);
+
+		// @modified — sub_689C60 / CoD4 script/scr_main.cpp Scr_LoadScript. Precache table in static
+		//   storage, sized for the raised MAX_PRECACHE_ENTRIES (PatchT4MAM_ScriptPrecache.cpp).
+		unsigned int            Scr_LoadScript(const char* file, T4::engine::scriptInstance_t inst);
 	} // extern "C"
 } // namespace T4_Reconstructed
 
@@ -531,6 +537,9 @@ namespace T4M
 		// @wrapper — usercall(self@eax, actor@stack) → T4_Reconstructed::turret_think_manual.
 		void                         turret_think_manual_Wrapper();
 
+		// @wrapper — usercall(actor@edx, self@stack) → T4_Reconstructed::turret_canuse_manual.
+		void                         turret_canuse_manual_Wrapper();
+
 		void FS_BuildZonePath(char* dst, int mode, const char* mapName);
 		bool FS_ZoneFileExists(const char* mapName, int mode);
 		int  Q_stricmpn(const char* s1, const char* s2, int maxLen);
@@ -541,17 +550,46 @@ namespace T4M
 		void DB_EnumAssetPool(int type, void (__cdecl* callback)(void*, int*), int* pType, int followOverrides);
 		void DB_EnumAssetPoolB(int type, void (__cdecl* callback)(void*, int*), int* pType, int followOverrides);
 
+		// ── WeaponDef extension (PatchT4MAM_WeaponDef.cpp) ───────────────────────
+		// True if weapDef holds the T4M fields past 0x9AC (weapon-file loader); "none" and fastfile weapons do not.
+		bool __cdecl WeaponDef_HasT4MFields(const T4::engine::WeaponDef* weapDef);
+
 		// ── Reload extensions (PatchT4MAM_Reload.cpp) ─────────────────────────
 		// Fills absent reloadStartEmpty* fields from their reloadStart* counterparts.
 		void __cdecl Reload_ApplyWeaponDefDefaults(T4::engine::WeaponDef* weapDef);
+		// @modified — sub_41E860; detoured.
+		void __cdecl PM_SetWeaponReloadAddAmmoDelay(T4::engine::playerState_s* ps);
 		// Viewmodel chooser branch for the T4M vm-anim codes (lowReady 0x20-0x22,
 		// VM_ANIM_RELOAD_START_EMPTY); false = vanilla code, not handled.
 		bool __cdecl ViewmodelChooser_CustomSlot(T4::engine::playerState_s* ps, void* weaponHandle);
+		// Rounds PM_ReloadClip will still add to the reload in progress (0 once added or out of a reload).
+		int __cdecl Reload_PendingAmmoAdd(const T4::engine::playerState_s* ps);
+
+		// ── Anim variants (PatchT4MAM_AnimVariants.cpp) ───────────────────────
+		// Resolves animVariantNType to a tree slot and fills the playback-rate times.
+		void __cdecl AnimVariants_ApplyWeaponDefDefaults(T4::engine::WeaponDef* weapDef);
+		// Natural-rate variant lengths, once the viewmodel tree holds the anims.
+		void __cdecl AnimVariants_SetNaturalTimes(T4::engine::WeaponDef* weapDef, void* tree);
+		// Reload variant chosen by pmove for this reload, or nullptr.
+		const T4::engine::WeaponAnimVariant* __cdecl AnimVariant_ActiveReload(const T4::engine::playerState_s* ps, const T4::engine::WeaponDef* weapDef);
+		// Viewmodel chooser branch for variants; false = not handled.
+		bool __cdecl AnimVariant_Chooser(T4::engine::playerState_s* ps, void* weaponHandle);
+		// Plays a T4M tree slot as a vanilla chooser case does (ADS blend, dedup, play, store);
+		// idle = the wait / blend of the idle cases 0 and 1.
+		bool __cdecl ViewmodelChooser_PlaySlot(T4::engine::playerState_s* ps, void* weaponHandle, int slot, bool idle);
+
+		// ── Clip hide tags (PatchT4MAM_ClipHideTags.cpp) ──────────────────────
+		// View model tags clipHideTag<N> hidden by clip ammo; every frame from the chooser hook.
+		void __cdecl ClipHideTags_Apply(const T4::engine::playerState_s* ps, T4::engine::weaponInfo_s* weapInfo);
 
 		// ── Fatal error (PatchT4MAM_SysError.cpp) ─────────────────────────────
 		// @modified - sub_5FE8C0; reports through the message box when the console window
 		// belongs to another (suspended) thread instead of freezing.
 		void __cdecl Sys_Error(const char* fmt, ...);
+
+		// ── Window creation (PatchT4NoBorder.cpp) ─────────────────────────────
+		// @modified - sub_6D64F0; r_noborder style, windowed position kept on a monitor.
+		bool __cdecl R_CreateWindow(T4::engine::GfxWindowParms* wndParms);
 
 		// ── Project helpers / asset pool utilities ─────────────────────────────
 		void*         DB_ReallocXAssetPool(XAssetType type, unsigned int newSize);
@@ -588,15 +626,22 @@ namespace T4M
 		// ── Debug utilities (PatchT4MAM_ScriptStrings.cpp) — @new ─────────────
 		void SL_DumpStrings_f();        // `sl_dump`           — every live script string to t4m_sl_dump_<n>.txt
 
+		// ── Debug utilities (PatchT4MAM_BoneLimit.cpp) — @new ─────────────────
+		void BoneLimit_PoseAB_f();      // `bonelimit_ab`      — server pose: reconstruction vs vanilla (<= 128 bones)
+
 		// ── Debug utilities (PatchT4MAM_WeaponSling.cpp / PatchT4MAM_HandIK.cpp) — @new ─
 		void Sling_Info_f();            // `sling_info`        — detected sling rigs, rigid check, active slings
 		void HandIK_Info_f();           // `ik_hand_info`      — guns with tag_ik_hand_left, IK applied, residual
+		void Watch_Info_f();            // `watch_info`        — time shown, models with j_watch_* bones
+
+		// ── Debug utilities (PatchT4MAM_StaticModelLimit.cpp) — @new ──────────
+		void StaticModelLimit_Info_f(); // `smodel_info`       — static models lit, limit
 
 		// ── DObj pose passes, called by the CG_DObjCalcPose / CG_DObjCalcBone reconstructions
 		//    (PatchT4MAM_DObjPose.cpp) under the DObj lock — @new ─────────────────
 		struct HandIKJob
 		{
-			int pass1[4];               // first DObjCalcSkel: wrist chain + tag chain
+			int pass1[8];               // first DObjCalcSkel: wrist chain + tag chain (256-bit bone mask)
 			int shoulder, elbow, wrist; // DObj bone indices
 			int weaponParent;           // bone the gun hangs on (tag_weapon_right)
 			int tag;                    // tag_ik_hand_left
@@ -607,7 +652,15 @@ namespace T4M
 		bool HandIK_Prepare(const T4::engine::cpose_t* pose, T4::engine::DObj_s* obj, const int* partBits, const int* before, HandIKJob* job);
 		void HandIK_Solve(T4::engine::DObj_s* obj, const HandIKJob* job);
 		// Weapon sling (plan_weapon_sling_physics.md); `before` = skel bits before the first DObjCalcSkel.
-		void Sling_PostSkel(T4::engine::DObj_s* obj, const int* before);
+		void Sling_PostSkel(T4::engine::DObj_s* obj, const T4::engine::cpose_t* pose, const int* before);
+		// Wristwatch hands of the view model (plan_viewmodel_watch.md).
+		void Watch_PostSkel(T4::engine::DObj_s* obj, const T4::engine::cpose_t* pose, const int* before);
+		// clipFollowTag of the view weapon turned by its hidden clipHideTag<N>Follow angles (PatchT4MAM_ClipHideTags.cpp).
+		void ClipFollow_PostSkel(T4::engine::DObj_s* obj, const T4::engine::cpose_t* pose, const int* before);
+		// clipSpinTag of the view weapon turned by the rounds fired from the clip (PatchT4MAM_ClipHideTags.cpp).
+		void ClipSpin_PostSkel(T4::engine::DObj_s* obj, const T4::engine::cpose_t* pose, const int* before);
+		// Detour target of sub_4571F0 (PatchT4MAM_DObjPose.cpp); partBits holds 8 words above 128 bones.
+		T4::engine::DObjAnimMat* __cdecl CG_DObjCalcPose(const T4::engine::cpose_t* pose, T4::engine::DObj_s* obj, int* partBits);
 
 		// ── __usercall → __cdecl wrappers (PatchT4MAM_Override.cpp) — @wrapper ─
 		// (naked qualifier only on the definition, not on the declaration)
@@ -616,6 +669,8 @@ namespace T4M
 		void DB_LinkXAssetEntry_Wrapper();       // → T4_Reconstructed::DB_LinkXAssetEntry
 		void Key_FormatIntroSeconds_Wrapper();   // → T4M::Key_FormatIntroSeconds
 		void R_Cinematic_BinkOpen_Wrapper();     // → T4_Reconstructed::R_Cinematic_BinkOpen (sub_6EB5C0, __usercall esi/edi)
+		//void CIN_PlayCinematic_Wrapper();      // → T4M::CIN_PlayCinematic (sub_46F170, __usercall name@eax, localClientNum@ecx) — disabled
+		void R_CreateWindow_Wrapper();           // → T4M::R_CreateWindow (sub_6D64F0, __usercall esi)
 
 		// ── Project C++ helpers (unprefixed in the legacy convention) ──────────
 		int           __cdecl Scr_GetNumParam(scriptInstance_t inst);
@@ -627,7 +682,15 @@ namespace T4M
 		void          DoReturn();
 
 		char          R_Cinematic_BinkOpen(const char* filename, char* errText, unsigned int playbackFlags);
+		// @modified — sub_46F170: "Treyarch" no longer skipped when fs_game is set. Disabled (PatchT4MAM_Cinematic.cpp).
+		//int           CIN_PlayCinematic(int localClientNum, const char* name, int playbackFlags);
 	} // extern "C"
+
+	// ─── Script memory tree (PatchT4MAM_ScriptStrings.cpp) ─────────────────────
+	// Node size: 24 once the tree is enlarged at init, 12 (vanilla) if the patch refused to apply.
+	extern unsigned int mtNodeSize;
+	// @new — mt_buffer[inst] + node * mtNodeSize: the vanilla SL_ConvertToString / MT_Alloc arithmetic.
+	char* MT_NodePtr(int inst, unsigned int node);
 
 	// ─── Inline helpers (non extern-C; inline mangling OK) ─────────────────────
 	// @new — pool ↔ 16-bit index conversion in g_assetEntryPool (stride 0x10).
@@ -665,6 +728,71 @@ namespace T4M
 	// reload start, and the viewmodel tree slot it plays (after lowReady 0x25-0x27).
 	constexpr int VM_ANIM_RELOAD_START_EMPTY = 0x23;
 	constexpr int VM_SLOT_RELOAD_START_EMPTY = 0x28;
+
+	// Anim variants (plans/plan_weapon_anim_variants.md): variant k plays tree slot
+	// VM_SLOT_VARIANT_BASE + k; a reload variant chosen by pmove is the vm-anim code
+	// VM_ANIM_VARIANT_BASE + k (weapAnim index is 9 bits). Tree capacity is an imm8.
+	constexpr int VM_SLOT_VARIANT_BASE = 0x29;
+	constexpr int VM_ANIM_VARIANT_BASE = 0x40;
+	constexpr int VM_SLOT_COUNT        = VM_SLOT_VARIANT_BASE + T4::engine::WEAPON_ANIM_VARIANT_COUNT;
+	static_assert(VM_SLOT_COUNT <= 0x7F && VM_ANIM_VARIANT_BASE + T4::engine::WEAPON_ANIM_VARIANT_COUNT <= 0x1FF, "vm slot / code range");
+
+	// ── Bones per DObj 128 -> 200 (plans/plan_bone_limit_assembly_increase.md) — @new ──
+	// Bone masks are 256 bits: words 0-3 stay in DObj_s, words 4-7 live in DObjExt.
+	// Words 4-7 are only touched when the DObj has more than 128 bones.
+	constexpr int DOBJ_MAX_BONES = 200;
+
+	struct DObjExt
+	{
+		unsigned int anim[4];
+		unsigned int control[4];
+		unsigned int skel[4];
+		unsigned int hide[4];
+		unsigned int dup[4];       // duplicate (melded) bones; low half = duplicateParts header
+		unsigned short entnum;     // set at creation: hide[] survives DObjArchive / DObjUnarchive of the same DObj only
+		T4::engine::XModel** models;
+		int skelTimeStamp;         // anim / control / skel are valid for this (skel.timeStamp, skel.mat) only
+		T4::engine::DObjAnimMat* skelMat;
+	};
+
+	DObjExt* DObjExtOf(const T4::engine::DObj_s* obj);
+	// Same, with anim / control / skel cleared when the vanilla code reset obj->skel since.
+	DObjExt* DObjSkelExt(const T4::engine::DObj_s* obj);
+	// The 8 words of skel.partBits.skel (words 4-7 zero at 128 bones or less).
+	void DObjSkelBits(const T4::engine::DObj_s* obj, int* out);
+
+	inline int DObjMaskWords(const T4::engine::DObj_s* obj)
+	{
+		return obj->numBones > 128 ? 8 : 4;
+	}
+
+	inline unsigned int* MaskWord(unsigned int* lo, unsigned int* hi, int bone)
+	{
+		return (bone >> 5) < 4 ? &lo[bone >> 5] : &hi[(bone >> 5) - 4];
+	}
+
+	inline bool MaskTest(const unsigned int* lo, const unsigned int* hi, int bone)
+	{
+		const unsigned int w = (bone >> 5) < 4 ? lo[bone >> 5] : hi[(bone >> 5) - 4];
+		return (w & (0x80000000u >> (bone & 31))) != 0;
+	}
+
+	inline void MaskSet(unsigned int* lo, unsigned int* hi, int bone)
+	{
+		*MaskWord(lo, hi, bone) |= 0x80000000u >> (bone & 31);
+	}
+
+	// Vanilla callers hold int partBits[4]: words 0-3 copied, words 4-7 = every bone 128+ of the DObj.
+	inline void DObjWidenPartBits(const T4::engine::DObj_s* obj, const int* in4, int* out8)
+	{
+		for (int i = 0; i < 4; ++i)
+			out8[i] = in4[i];
+		for (int i = 4; i < 8; ++i)
+		{
+			const int n = obj->numBones - i * 32;
+			out8[i] = n >= 32 ? -1 : n > 0 ? static_cast<int>(0xFFFFFFFFu << (32 - n)) : 0;
+		}
+	}
 } // namespace T4M
 
 #define retptr (uintptr_t)&T4M::DoReturn
@@ -679,6 +807,10 @@ namespace Dvars
 
 // Installation (called by Sys_RunInit). Installs the active detours.
 void PatchT4_Override();
+
+// PatchT4MAM_ModelIndex.cpp: model name table, repointed by the config-string flip.
+extern "C" unsigned short* g_modelHashTbl;
+extern "C" int g_maxModels;
 
 extern bool IsUsingVulkan;
 // I don't know what i am doing episode 9999, but there is a problem of order execution and the value of IsUsingVulkan is not correctly saved
@@ -732,6 +864,17 @@ extern dvar_t* sling_stiffness;
 extern dvar_t* sling_iterations;
 extern dvar_t* sling_resetDist;
 extern dvar_t* sling_collide;
+extern dvar_t* sling_vmInertia;
+extern dvar_t* sling_vmStiffness;
+// cg_thirdPerson 3 shoulder camera (PatchT4MAM_ThirdPerson.cpp)
+extern dvar_t* cg_thirdPersonShoulderRange;
+extern dvar_t* cg_thirdPersonShoulderSide;
+extern dvar_t* cg_thirdPersonShoulderUp;
+// Wristwatch of the view model (PatchT4MAM_ViewWatch.cpp)
+extern dvar_t* watch_clock;
+extern dvar_t* watch_beat;
+// Use radius of usable entities (PatchT4MAM_UseRadius.cpp)
+extern dvar_t* trigger_useRadius;
 // Left-hand IK of actors (PatchT4MAM_HandIK.cpp)
 extern dvar_t* ik_hand_enable;
 extern dvar_t* ik_hand_rFull;
@@ -742,6 +885,12 @@ extern dvar_t* ik_hand_slide;
 extern dvar_t* ik_hand_tagRotX;
 extern dvar_t* ik_hand_tagRotY;
 extern dvar_t* ik_hand_tagRotZ;
+// AI turret observation logs (PatchT4MAM_SentientInfo_Turret.cpp)
+extern dvar_t* turret_debug;
+// Clip hide effect / sound observation logs (PatchT4MAM_ClipHideTags.cpp)
+extern dvar_t* clipHide_debug;
+extern dvar_t* clipHide_debugTest;
+extern dvar_t* fx_drawModelsWithViewModel;
 
 #define CONFIG_FILE_LOCATION ".\\T4M-MAM.conf"
 #define IS_BETA

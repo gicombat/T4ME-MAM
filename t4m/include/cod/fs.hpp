@@ -14,6 +14,19 @@ namespace T4
 		// copied out of the pak's shared master handle for an .iwd entry.
 		WEAK symbol<int(const char* name, int* handleOut)> FS_FOpenFileRead{ "FS_FOpenFileRead" };
 
+		WEAK symbol<int(void* buffer, int len, int handle)> FS_Read{ "FS_Read" };
+
+		// WaW sub_5DB060 — usercall(handle@eax).
+		inline void FS_FCloseFile(int handle)
+		{
+			static void* fn = reinterpret_cast<void*>(T4M::GetAddress("FS_FCloseFile"));
+			__asm
+			{
+				mov  eax, handle
+				call fn
+			}
+		}
+
 		// WaW sub_5DAC70 — usercall(handle@eax). Declared for documentation only:
 		// call it through the wrapper below if it is ever needed.
 		// WEAK symbol<int()> FS_FileLength{ "FS_FileLength" };

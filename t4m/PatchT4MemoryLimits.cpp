@@ -462,6 +462,7 @@ void T4_Reconstructed::R_InitGlobalStructs()
 		// the patched 0x9DC stride (PatchT4MAM_WeaponDef.cpp).
 		T4M::DB_ReallocXAssetPool(T4::engine::ASSET_TYPE_WEAPON, 256);
 		T4M::DB_ReallocXAssetPool(T4::engine::ASSET_TYPE_XMODEL, 4096);
+		T4M::DB_ReallocXAssetPool(T4::engine::ASSET_TYPE_XANIM, 16384);
 		T4M::DB_ReallocXAssetPool(T4::engine::ASSET_TYPE_RAWFILE, 2048);
 		T4M::DB_ReallocXAssetPool(T4::engine::ASSET_TYPE_PHYSCONSTRAINTS, 256);
 		T4M::DB_ReallocXAssetPool(T4::engine::ASSET_TYPE_PHYSPRESET, 256);

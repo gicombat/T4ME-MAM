@@ -21,17 +21,17 @@ const char* SetConsoleVersion()
 	if (IsUsingVulkan == 1)
 	{
 #ifdef IS_BETA
-		return va("CoD WaW %s%s", VERSION_BETA_VULKAN_STR, ai);
+		return va("CoD WaW %s", VERSION_BETA_VULKAN_STR);
 #else
-		return va("CoD WaW %s%s", VERSION_VULKAN_STR, ai);
+		return va("CoD WaW %s", VERSION_VULKAN_STR);
 #endif		
 	}
 	else
 	{
 #ifdef IS_BETA
-		return va("CoD WaW %s%s", VERSION_BETA_STR, ai);
+		return va("CoD WaW %s", VERSION_BETA_STR);
 #else
-		return va("CoD WaW %s%s", VERSION_STR, ai);
+		return va("CoD WaW %s", VERSION_STR);
 #endif		
 	}
 }

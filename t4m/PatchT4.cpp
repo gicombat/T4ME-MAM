@@ -26,6 +26,10 @@ void PatchT4_PreLoad();
 void PatchT4MAM_WeaponDef();
 void PatchT4MAM_LowReady();
 void PatchT4MAM_Reload();
+void PatchT4MAM_AnimVariants();
+void PatchT4MAM_ClipHideTags();
+void PatchT4MAM_FxViewModel();
+void PatchT4MAM_WeaponAltMode();
 void PatchT4_Script();
 void PatchT4_SteamDRM();
 void PatchT4_FileDebug();
@@ -42,8 +46,18 @@ void PatchT4MAM_FsPakOpen();
 void PatchT4_Mem();
 void PatchT4_AssetPool();
 void PatchT4MAM_ActorLimit();
+void PatchT4MAM_ActorModelDiag();
+void PatchT4MAM_ScriptMemory();
 void PatchT4MAM_ScriptStrings();
+void PatchT4MAM_ScriptPrecache();
+void PatchT4MAM_AnimCmdNet();
 void PatchT4MAM_DObjPose();
+void PatchT4MAM_BoneLimit();
+void PatchT4MAM_RigidWetness();
+void PatchT4MAM_ModArena();
+void PatchT4MAM_UseRadius();
+void PatchT4MAM_ThirdPerson();
+void PatchT4MAM_StaticModelLimit();
 void PatchT4MP();
 void PatchT4E_Window();
 void PatchT4E_Shaders();
@@ -73,6 +87,7 @@ void PatchT4()
 {
 	//*(const char**)0x00840FF0 = "raw";
 	PatchT4_SteamDRM();
+	PatchT4MAM_ScriptMemory(); // script string table 25 000 -> 65 536, memory-tree nodes 12 -> 24 bytes (before any hook copies a site)
 	PatchT4_PreLoad();
 	// SetLowReady — WeaponDef extension (size + parser) must run before MemoryLimits.
 	PatchT4MAM_WeaponDef();
@@ -90,6 +105,10 @@ void PatchT4()
 	PatchT4MAM_WeaponState();
 	PatchT4MAM_LowReady();
 	PatchT4MAM_Reload(); // closedBolt / reloadAmmoAddEmpty / reloadStartEmpty reconstructions (plan_weapon_reload_ext.md)
+	PatchT4MAM_AnimVariants(); // weapon anim variants (plan_weapon_anim_variants.md)
+	PatchT4MAM_ClipHideTags(); // clipHideEffect / clipHideSound on the shot (plan_weapon_clip_hide_tags.md)
+	PatchT4MAM_FxViewModel(); // FX model elements flagged drawWithViewModel drawn in the view model depth range
+	PatchT4MAM_WeaponAltMode(); // shared-ammo alt chains + altModeInHandOnly (analysis/weapon_altmode_RE.md)
 	PatchT4MAM_ModelIndex(); // faithful G_ModelIndex recon + detour (instrumented)
 	PatchT4MAM_ConfigStrings(); // CS subsystem reconstruction (detours gated OFF until flip)
 	PatchT4MAM_Loopback(); // enlarge SP loopback packet queue (16 -> 128 slots) for >520-model gamestates
@@ -99,8 +118,17 @@ void PatchT4()
 	PatchT4_Mem(); // full memory-subsystem detour — Phase 1: flat-hunk temp-high (faithful)
 	PatchT4_AssetPool(); // C++ migration of all 13 g_assetEntryPool DB functions (MemoryLimits byte-patches retired)
 	PatchT4MAM_ActorLimit(); // AI cap 32 -> 64, all phases (always on, no gate)
-	PatchT4MAM_ScriptStrings(); // sl_dump + dump on "exceeded maximum number of script strings" (observation)
+	PatchT4MAM_ActorModelDiag(); // "Deleting AI without a model": prints the model the aitype scripts expect (observation)
+	PatchT4MAM_ScriptStrings(); // sl_dump + dumps on the two script-memory errors (observation)
+	PatchT4MAM_ScriptPrecache(); // MAX_PRECACHE_ENTRIES 1024 -> 4096 (coop client recompiles the server GSC)
+	PatchT4MAM_AnimCmdNet(); // coop: XAnim command animIndex / rootAnimIndex 11 -> 13 bits
 	PatchT4MAM_DObjPose(); // pose reconstructions: actor left-hand IK + simulated j_sling_ bones (plan_ai_left_hand_ik.md, plan_weapon_sling_physics.md)
+	PatchT4MAM_BoneLimit(); // bones per DObj 128 -> 200, 256-bit masks (plan_bone_limit_assembly_increase.md)
+	PatchT4MAM_RigidWetness(); // RB_TessXModelRigid: wetness on rigid DObj surfaces (helmets), analysis/wetness_pipeline_RE.md
+	PatchT4MAM_ModArena(); // mod.arena: no 1 KB cap, NUL-terminated buffer
+	PatchT4MAM_UseRadius(); // use radius 72 -> dvar trigger_useRadius (CoD3 ports: 100)
+	PatchT4MAM_ThirdPerson(); // cg_thirdPerson 3: shoulder camera, shots towards the crosshair (plan_thirdperson_mode3.md)
+	PatchT4MAM_StaticModelLimit(); // static models lit per frame 3072 -> 7168 (analysis/static_model_lighting_limit_RE.md)
 	PatchT4E_Window();
 	PatchT4E_Shaders();
 	PatchT4E_Render();

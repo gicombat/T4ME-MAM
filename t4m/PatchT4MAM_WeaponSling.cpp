@@ -20,7 +20,7 @@ using namespace T4::engine;
 
 namespace
 {
-	constexpr int   kMaxSlingBones  = 8;
+	constexpr int   kMaxSlingBones  = 12;  // world weapons use 5, viewmodels 12
 	constexpr int   kMinSlingBones  = 3;
 	constexpr float kGridCell        = 0.25f;
 	constexpr int   kGridMaxCells    = 1 << 18;
@@ -29,6 +29,10 @@ namespace
 	constexpr float kDeepPen         = 0.3f;   // deeper than this, leave on the side the point came from...
 	constexpr float kHistoryJump     = 2.0f;   // ...unless it moved more than this since (fast spin: history meaningless)
 	constexpr float kPinClear        = 1.0f;   // no collision this close to an attachment: the swivel holds the sling
+	constexpr float kCapsuleProbe    = 1.5f;
+	constexpr float kCapsuleDeep     = 1.0f;   // same as kDeepPen; at 0.3 a thigh inside the sling loop flipped the exit every other frame
+	constexpr float kMaxStretch      = 1.05f;
+	constexpr int   kStretchPasses   = 4;
 	constexpr int   kModelSlots     = 2048;
 	constexpr int   kMaxRigs        = 128;
 	constexpr int   kMaxBodies      = 128;
@@ -126,6 +130,9 @@ namespace
 		float         anchorPrevT[3];
 		Capsule       prevCaps[kNumCapsules];
 		int           prevNumCaps;              // -1: no capsule history
+		bool          viewValid;                // viewmodel: view frame of the last frame
+		float         viewQ[4];
+		float         viewT[3];
 	};
 
 	// Weapon seen from its side (anchor x, z), one cell per kGridCell: y extent of the weapon there,
@@ -208,6 +215,22 @@ namespace
 		o[0] = v[0] + q[3] * t[0] + c[0];
 		o[1] = v[1] + q[3] * t[1] + c[1];
 		o[2] = v[2] + q[3] * t[2] + c[2];
+	}
+
+	// Degrees (pitch, yaw, roll) -> quaternion of AnglesToAxis: yaw about z, then pitch about y, then roll about x.
+	void AnglesToQuat(const float* angles, float* q)
+	{
+		const float r = 0.00872664626f;  // deg -> rad, halved
+		const float sp = sinf(angles[0] * r), cp = cosf(angles[0] * r);
+		const float sy = sinf(angles[1] * r), cy = cosf(angles[1] * r);
+		const float sr = sinf(angles[2] * r), cr = cosf(angles[2] * r);
+		const float qy[4] = { 0.0f, 0.0f, sy, cy };
+		const float qp[4] = { 0.0f, sp, 0.0f, cp };
+		const float qr[4] = { sr, 0.0f, 0.0f, cr };
+		float t[4];
+		QuatMul(qy, qp, t);
+		QuatMul(t, qr, q);
+		QuatNormalize(q);
 	}
 
 	// Shortest rotation taking direction `from` onto direction `to`.
@@ -818,7 +841,7 @@ namespace
 			if (!_strnicmp(name, "j_sling_", 8))
 			{
 				if (!ParseIndex(name + 8, k))   reject = "j_sling_ bone without a numeric index";
-				else if (k >= kMaxSlingBones) reject = "more than 8 sling bones";
+				else if (k >= kMaxSlingBones) reject = "more than 12 sling bones";
 				else if (sling[k] >= 0)     reject = "duplicate j_sling_ bone";
 				else
 				{
@@ -841,7 +864,7 @@ namespace
 				else if (name[len] != '_' || !ParseIndex(name + len + 1, k))
 					continue;
 				isDangle = true;
-				if (k >= kMaxSlingBones)      dangleReject[r] = "more than 8 strap bones";
+				if (k >= kMaxSlingBones)      dangleReject[r] = "more than 12 strap bones";
 				else if (dangle[r][k] >= 0)   dangleReject[r] = "duplicate strap bone";
 				else
 				{
@@ -969,6 +992,7 @@ namespace
 			freeSlot->modelIndex = modelIndex;
 			freeSlot->model = nullptr;
 			freeSlot->valid = false;
+			freeSlot->viewValid = false;
 			freeSlot->touchMs = now;
 		}
 		ReleaseSRWLockExclusive(&g_stateLock);
@@ -980,7 +1004,8 @@ namespace
 		if (!body)
 			return 0;
 		const DObjAnimMat* mats = obj->skel.mat;
-		const int* skelBits = obj->skel.partBits.skel;
+		int skelBits[8];
+		T4M::DObjSkelBits(obj, skelBits);
 		int n = 0;
 		for (int c = 0; c < kNumCapsules; ++c)
 		{
@@ -1008,53 +1033,47 @@ namespace
 			out[c] = a[c] + ab[c] * t;
 	}
 
-	// Parameter on p1q1 of the closest points of segments p1q1 and p2q2 (Ericson, RTCD 5.1.9).
-	float ClosestSegSeg(const float* p1, const float* q1, const float* p2, const float* q2)
+	// Moves the point at t of segment k by push, over the free ends. No end moves further than the push:
+	// next to a pin the lever 1/t flung the sling across the capsule, at each contact.
+	void PushSegment(SlingState& st, const SlingRig& rig, int k, float t, const float* push, float (*acc)[3])
 	{
-		float d1[3], d2[3], r[3];
-		Sub3(q1, p1, d1);
-		Sub3(q2, p2, d2);
-		Sub3(p1, p2, r);
-		const float a = Dot3(d1, d1);
-		const float e = Dot3(d2, d2);
-		if (a <= 1e-8f)
-			return 0.0f;
-		const float c = Dot3(d1, r);
-		const auto clamp01 = [](float x) { return x < 0.0f ? 0.0f : (x > 1.0f ? 1.0f : x); };
-		if (e <= 1e-8f)
-			return clamp01(-c / a);
-		const float f = Dot3(d2, r);
-		const float b = Dot3(d1, d2);
-		const float denom = a * e - b * b;
-		float s = denom > 1e-8f ? clamp01((b * f - c * e) / denom) : 0.0f;
-		const float t = (b * s + f) / e;
-		if (t < 0.0f)
-			s = clamp01(-c / a);
-		else if (t > 1.0f)
-			s = clamp01((b - c) / a);
-		return s;
+		const int last = rig.count - 1;
+		const float wa = k > 0 ? 1.0f - t : 0.0f;
+		const float wb = k + 1 < last || rig.freeEnd ? t : 0.0f;
+		const float den = wa * wa + wb * wb;
+		if (den < 1e-6f)
+			return;
+		const float ga = wa / den < 1.0f ? wa / den : 1.0f;
+		const float gb = wb / den < 1.0f ? wb / den : 1.0f;
+		for (int i = 0; i < 3; ++i)
+		{
+			st.pos[k][i] += push[i] * ga;
+			st.pos[k + 1][i] += push[i] * gb;
+			acc[k][i] += push[i] * ga;
+			acc[k + 1][i] += push[i] * gb;
+		}
 	}
 
-	// p out of capsule c. Deeper than kDeepPen, out on the side prevP was on relative to the capsule's
-	// previous pose cp: an arm sweeping through the sling must not leave it wrapped around.
-	bool CapsulePush(const Capsule& c, const Capsule* cp, const float* p, const float* prevP, float* push)
+	// p out of capsule c, shrunk to radius. Deeper than kCapsuleDeep, out on the side prevP was on relative
+	// to the capsule's previous pose cp: an arm sweeping through the sling must not leave it wrapped around.
+	bool CapsulePush(const Capsule& c, float radius, const Capsule* cp, const float* p, const float* prevP, float* push)
 	{
 		float closest[3], d[3];
 		ClosestOnSegment(c.a, c.b, p, closest);
 		Sub3(p, closest, d);
 		const float distSq = Dot3(d, d);
-		if (distSq >= c.radius * c.radius)
+		if (distSq >= radius * radius)
 			return false;
 		const float dist = sqrtf(distSq);
 		float n[3];
 		bool haveN = false;
-		if (c.radius - dist > kDeepPen && cp && prevP && DistSq3(p, prevP) < kHistoryJump * kHistoryJump)
+		if (radius - dist > kCapsuleDeep && cp && prevP && DistSq3(p, prevP) < kHistoryJump * kHistoryJump)
 		{
 			float pc[3], pd[3];
 			ClosestOnSegment(cp->a, cp->b, prevP, pc);
 			Sub3(prevP, pc, pd);
 			const float pdSq = Dot3(pd, pd);
-			if (pdSq >= cp->radius * cp->radius)
+			if (pdSq >= radius * radius)
 			{
 				const float inv = 1.0f / sqrtf(pdSq);
 				n[0] = pd[0] * inv; n[1] = pd[1] * inv; n[2] = pd[2] * inv;
@@ -1068,42 +1087,56 @@ namespace
 			n[0] = d[0] / dist; n[1] = d[1] / dist; n[2] = d[2] / dist;
 		}
 		for (int i = 0; i < 3; ++i)
-			push[i] = closest[i] + n[i] * c.radius - p[i];
+			push[i] = closest[i] + n[i] * radius - p[i];
 		return true;
 	}
 
-	// Segments against the carrier's capsules: the closest point of each segment to the capsule axis,
-	// pushed out and split over the free ends. prevW = positions before this step (world).
+	float PinRadius(const Capsule& c, const float* pin)
+	{
+		float closest[3];
+		ClosestOnSegment(c.a, c.b, pin, closest);
+		const float distSq = DistSq3(pin, closest);
+		return distSq < c.radius * c.radius ? sqrtf(distSq) : c.radius;
+	}
+
+	// Segments against the carrier's capsules, at fixed points: a contact starts at zero depth, where the
+	// closest point of a segment jumped along it. A pin inside a capsule (butt in the thigh, buckle in the
+	// collar) shrinks it down to the pin there, full radius at the next free particle; otherwise the chain
+	// has no way out and fights it forever. prevW = positions before this step (world).
 	void ApplyCapsules(SlingState& st, const SlingRig& rig, const Capsule* caps, int numCaps, const Capsule* prevCaps,
 		const float (*prevW)[3], float (*acc)[3])
 	{
 		const int last = rig.count - 1;
 		for (int c = 0; c < numCaps; ++c)
 		{
+			const Capsule& cap = caps[c];
+			const float r0 = PinRadius(cap, st.pos[0]);
+			const float rN = rig.freeEnd ? cap.radius : PinRadius(cap, st.pos[last]);
 			for (int k = 0; k < last; ++k)
 			{
-				const float t = ClosestSegSeg(st.pos[k], st.pos[k + 1], caps[c].a, caps[c].b);
-				if ((k == 0 && t * rig.restLen[k] < kPinClear) || (k + 1 == last && !rig.freeEnd && (1.0f - t) * rig.restLen[k] < kPinClear))
-					continue;
-				float p[3], pp[3], push[3];
+				float mid[3], closest[3];
 				for (int i = 0; i < 3; ++i)
-				{
-					p[i] = st.pos[k][i] + (st.pos[k + 1][i] - st.pos[k][i]) * t;
-					pp[i] = prevW ? prevW[k][i] + (prevW[k + 1][i] - prevW[k][i]) * t : 0.0f;
-				}
-				if (!CapsulePush(caps[c], prevCaps ? &prevCaps[c] : nullptr, p, prevW ? pp : nullptr, push))
+					mid[i] = (st.pos[k][i] + st.pos[k + 1][i]) * 0.5f;
+				ClosestOnSegment(cap.a, cap.b, mid, closest);
+				const float reach = cap.radius + 0.5f * sqrtf(DistSq3(st.pos[k], st.pos[k + 1]));
+				if (DistSq3(mid, closest) >= reach * reach)
 					continue;
-				const float wa = k > 0 ? 1.0f - t : 0.0f;
-				const float wb = k + 1 < last || rig.freeEnd ? t : 0.0f;
-				const float den = wa * wa + wb * wb;
-				if (den < 1e-6f)
-					continue;
-				for (int i = 0; i < 3; ++i)
+
+				const float ra = k == 0 ? r0 : cap.radius;
+				const float rb = k + 1 == last ? rN : cap.radius;
+				const int m = (int)ceilf(rig.restLen[k] / kCapsuleProbe);
+				const int end = k + 1 < last || rig.freeEnd ? m : m - 1;
+				for (int j = 1; j <= end; ++j)
 				{
-					st.pos[k][i] += push[i] * wa / den;
-					st.pos[k + 1][i] += push[i] * wb / den;
-					acc[k][i] += push[i] * wa / den;
-					acc[k + 1][i] += push[i] * wb / den;
+					const float t = (float)j / m;
+					float p[3], pp[3], push[3];
+					for (int i = 0; i < 3; ++i)
+					{
+						p[i] = st.pos[k][i] + (st.pos[k + 1][i] - st.pos[k][i]) * t;
+						pp[i] = prevW ? prevW[k][i] + (prevW[k + 1][i] - prevW[k][i]) * t : 0.0f;
+					}
+					if (CapsulePush(cap, ra + (rb - ra) * t, prevCaps ? &prevCaps[c] : nullptr, p, prevW ? pp : nullptr, push))
+						PushSegment(st, rig, k, t, push, acc);
 				}
 			}
 		}
@@ -1149,17 +1182,35 @@ namespace
 				if (!GridPush(grid, l, prevL ? pp : nullptr, pl))
 					continue;
 				QuatRotate(aq, pl, pw);
-				const float wa = k > 0 ? 1.0f - t : 0.0f;
-				const float wb = k + 1 < last || rig.freeEnd ? t : 0.0f;
-				const float den = wa * wa + wb * wb;
-				if (den < 1e-6f)
+				PushSegment(st, rig, k, t, pw, acc);
+			}
+		}
+	}
+
+	// Contacts come last and leave in the length what they cannot solve (a thigh inside the sling loop):
+	// bounded here, before the contact response reads the velocities.
+	void LimitStretch(SlingState& st, const SlingRig& rig)
+	{
+		const int last = rig.count - 1;
+		for (int pass = 0; pass < kStretchPasses; ++pass)
+		{
+			for (int k = 0; k < last; ++k)
+			{
+				float* a = st.pos[k];
+				float* b = st.pos[k + 1];
+				float d[3];
+				Sub3(b, a, d);
+				const float len = sqrtf(Dot3(d, d));
+				const float maxLen = rig.restLen[k] * kMaxStretch;
+				const float wa = k == 0 ? 0.0f : 1.0f;
+				const float wb = k + 1 == last && !rig.freeEnd ? 0.0f : 1.0f;
+				if (len <= maxLen || wa + wb == 0.0f)
 					continue;
+				const float corr = (len - maxLen) / (len * (wa + wb));
 				for (int c = 0; c < 3; ++c)
 				{
-					st.pos[k][c] += pw[c] * wa / den;
-					st.pos[k + 1][c] += pw[c] * wb / den;
-					acc[k][c] += pw[c] * wa / den;
-					acc[k + 1][c] += pw[c] * wb / den;
+					a[c] += d[c] * corr * wa;
+					b[c] -= d[c] * corr * wb;
 				}
 			}
 		}
@@ -1211,8 +1262,65 @@ namespace
 		st.valid = true;
 	}
 
+	// Viewmodel: moves the whole state with `share` of the view motion since the last frame (pivot = previous
+	// view origin), so only the rest of it reads as inertia. In world physics a fast mouse turn whips the sling
+	// at about gravity (720 deg/s at 20 u from the eye: ~720 u/s^2).
+	void CarryWithView(SlingState& st, const SlingRig& rig, const float* q, const float* t, float share)
+	{
+		if (st.valid && st.viewValid && share > 0.0f)
+		{
+			const float iq[4] = { -st.viewQ[0], -st.viewQ[1], -st.viewQ[2], st.viewQ[3] };
+			float d[4];
+			QuatMul(q, iq, d);
+			QuatNormalize(d);
+			if (d[3] < 0.0f)
+			{
+				d[0] = -d[0]; d[1] = -d[1]; d[2] = -d[2]; d[3] = -d[3];
+			}
+			float pq[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
+			const float half = acosf(d[3] > 1.0f ? 1.0f : d[3]);
+			const float s = sinf(half);
+			if (s > 1e-6f)
+			{
+				const float k = sinf(half * share) / s;
+				pq[0] = d[0] * k; pq[1] = d[1] * k; pq[2] = d[2] * k; pq[3] = cosf(half * share);
+			}
+			const float move[3] = { (t[0] - st.viewT[0]) * share, (t[1] - st.viewT[1]) * share, (t[2] - st.viewT[2]) * share };
+			auto carry = [&](float* p)
+			{
+				float r[3], o[3];
+				Sub3(p, st.viewT, r);
+				QuatRotate(pq, r, o);
+				for (int c = 0; c < 3; ++c)
+					p[c] = st.viewT[c] + move[c] + o[c];
+			};
+			for (int k = 0; k < rig.count; ++k)
+			{
+				carry(st.pos[k]);
+				carry(st.prev[k]);
+				carry(st.rigidPrev[k]);
+			}
+			if (st.history)
+			{
+				float aq[4];
+				carry(st.anchorPrevT);
+				QuatMul(pq, st.anchorPrevQ, aq);
+				QuatNormalize(aq);
+				memcpy(st.anchorPrevQ, aq, sizeof(aq));
+				for (int i = 0; i < st.prevNumCaps; ++i)
+				{
+					carry(st.prevCaps[i].a);
+					carry(st.prevCaps[i].b);
+				}
+			}
+		}
+		memcpy(st.viewQ, q, sizeof(st.viewQ));
+		Copy3(st.viewT, t);
+		st.viewValid = true;
+	}
+
 	void StepState(SlingState& st, const SlingRig& rig, const float (*rw)[3], int dtMs, const Capsule* caps, int numCaps,
-		const SlingGrid* grid, const float* anchorQ, const float* anchorT)
+		const SlingGrid* grid, const float* anchorQ, const float* anchorT, float stiffness)
 	{
 		const int last = rig.count - 1;
 		const int freeTo = rig.freeEnd ? rig.count : last;
@@ -1228,7 +1336,7 @@ namespace
 		const float ratio = h / (kStepMs * 0.001f);
 		const float drop = -(sling_gravity ? sling_gravity->current.value : 800.0f) * h * h;
 		const float keep = powf(1.0f - (sling_damping ? sling_damping->current.value : 0.04f), ratio);
-		float stiff = (sling_stiffness ? sling_stiffness->current.value : 0.025f) * ratio * ratio;
+		float stiff = stiffness * ratio * ratio;
 		stiff = stiff > 1.0f ? 1.0f : stiff;
 		float vscale = st.hPrev > 0.0f && h > 0.0f ? h / st.hPrev : 1.0f;
 		vscale = vscale < 0.25f ? 0.25f : (vscale > 4.0f ? 4.0f : vscale);
@@ -1311,6 +1419,7 @@ namespace
 				if (grid)
 					ApplyCollision(st, rig, *grid, anchorQ, anchorT, hist ? (const float (*)[3])prevL : nullptr, acc);
 			}
+			LimitStretch(st, rig);
 			ContactResponse(st, rig, acc);
 			vscale = 1.0f;
 		}
@@ -1341,11 +1450,13 @@ namespace
 		}
 	}
 
-	// stateKey = model index | rig of that model << 8.
-	void ProcessRig(SlingRig& rig, DObj_s* obj, int stateKey, int boneOffset, const int* newBits, const BodyBones* body)
+	// stateKey = model index | rig of that model << 8. view = pose of the viewmodel DObj, else null.
+	void ProcessRig(SlingRig& rig, DObj_s* obj, int stateKey, int boneOffset, const int* newBits, const BodyBones* body,
+		const cpose_t* view)
 	{
 		DObjAnimMat* mats = obj->skel.mat;
-		const int* skelBits = obj->skel.partBits.skel;
+		int skelBits[8];
+		T4M::DObjSkelBits(obj, skelBits);
 		const int last = rig.count - 1;
 
 		bool anyNew = false;
@@ -1391,6 +1502,16 @@ namespace
 		const int dt = now - st->cgTime;
 		const float resetDist = sling_resetDist ? sling_resetDist->current.value : 48.0f;
 
+		float stiffness = sling_stiffness ? sling_stiffness->current.value : 0.025f;
+		if (view)
+		{
+			float vq[4];
+			AnglesToQuat(view->angles, vq);
+			const float inertia = sling_vmInertia ? sling_vmInertia->current.value : 0.2f;
+			CarryWithView(*st, rig, vq, view->origin, 1.0f - inertia);
+			stiffness = sling_vmStiffness ? sling_vmStiffness->current.value : 0.005f;
+		}
+
 		if (!st->valid || st->model != rig.model || dt < 0 || dt > kResetDtMs
 			|| DistSq3(rw[0], st->rigidPrev[0]) > resetDist * resetDist)
 		{
@@ -1404,7 +1525,7 @@ namespace
 			const bool collide = sling_collide && sling_collide->current.enabled;
 			const int numCaps = collide ? BuildCapsules(obj, body, viewOffset, caps) : 0;
 			const SlingGrid* grid = collide && !rig.collReject ? &g_grids[&rig - g_rigs] : nullptr;
-			StepState(*st, rig, rw, dt, caps, numCaps, grid, anchorQ, anchorT);
+			StepState(*st, rig, rw, dt, caps, numCaps, grid, anchorQ, anchorT, stiffness);
 			st->cgTime = now;
 			SetHistory(*st, anchorQ, anchorT, caps, numCaps);
 
@@ -1448,16 +1569,20 @@ namespace T4M
 {
 	// @new — under the DObj lock, after the last DObjCalcSkel of CG_DObjCalcPose / CG_DObjCalcBone
 	// (PatchT4MAM_DObjPose.cpp). `before` = skel bits before the first one.
-	void Sling_PostSkel(DObj_s* obj, const int* before)
+	void Sling_PostSkel(DObj_s* obj, const cpose_t* pose, const int* before)
 	{
 		if (!sling_enable || !sling_enable->current.enabled)
 			return;
+		// CG_AddViewWeapon (sub_4697A0) hands &cg.viewModelPose to R_AddDObjToScene with the view DObj.
+		const cpose_t* view = pose && pose == &cgArray->viewModelPose ? pose : nullptr;
 
-		int newBits[4];
+		int skelBits[8];
+		T4M::DObjSkelBits(obj, skelBits);
+		int newBits[8];
 		int any = 0;
-		for (int i = 0; i < 4; ++i)
+		for (int i = 0; i < 8; ++i)
 		{
-			newBits[i] = obj->skel.partBits.skel[i] & ~before[i];
+			newBits[i] = skelBits[i] & ~before[i];
 			any |= newBits[i];
 		}
 		const int numModels = obj->numModels;
@@ -1496,7 +1621,7 @@ namespace T4M
 			if ((m > 0 || body) && SlotIsCurrent(s, model))
 				for (int r = 0; r < s->rigCount; ++r)
 					if (!g_rigs[s->rig + r].reject)
-						ProcessRig(g_rigs[s->rig + r], obj, m | (r << 8), boneOffset, newBits, body);
+						ProcessRig(g_rigs[s->rig + r], obj, m | (r << 8), boneOffset, newBits, body, view);
 			boneOffset += (unsigned char)model->numBones;
 		}
 		ReleaseSRWLockShared(&g_modelLock);
@@ -1554,7 +1679,9 @@ namespace T4M
 		ReleaseSRWLockExclusive(&g_stateLock);
 		ReleaseSRWLockShared(&g_modelLock);
 
-		T4::engine::Com_Printf(0, "[T4M] sling_enable %d\n", sling_enable && sling_enable->current.enabled ? 1 : 0);
+		T4::engine::Com_Printf(0, "[T4M] sling_enable %d, viewmodel: sling_vmInertia %.3f sling_vmStiffness %.3f\n",
+			sling_enable && sling_enable->current.enabled ? 1 : 0,
+			sling_vmInertia ? sling_vmInertia->current.value : 0.2f, sling_vmStiffness ? sling_vmStiffness->current.value : 0.005f);
 		for (const std::string& line : lines)
 			T4::engine::Com_Printf(0, "%s", line.c_str());
 		T4::engine::Com_Printf(0, "  %d active sling(s)\n", active);
