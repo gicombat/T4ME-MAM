@@ -8,7 +8,23 @@ Modders can view the full original release of T4M [here](https://www.ugx-mods.co
 > CD versions of World at War may require the [LanFixed .exe](http://bit.ly/1nqdKEF)
 
 ## New Features/Fixes
-
+- Re-add the intro video when starting game from mods (MAM-1.0)
+- Increased simultaneous AI limit from 32 to 64 (MAM-1.0)
+- Increased shared bones limit per entity from 128 to 200, a single xmodel is still limited to 127 (MAM-1.0)
+- Increased static models lit per frame from 3072 to 7168, meant to fix "Too many visible static models" warnings (MAM-1.0)
+- Increased script strings limit from 25000 to 65536, and doubled the script memory (MAM-1.0)
+- Increased script precache entries from 1024 to 4096 (MAM-1.0)
+- Increased animation tree nodes usable in co-op from 2048 to 8192 (MAM-1.0)
+- Increased weapon file max size from 10 KB to 32 KB (MAM-1.0)
+- Removed the 1 KB size limit of `mod.arena` (MAM-1.0)
+- Added simulated weapon slings for models (MAM-1.0)
+- Fixed alt mode weapons sharing the same ammo losing their reserve when dropped (MAM-1.0)
+- Add a lot of new features for weapons (animation variant depending on condition) (MAM-1.0)
+- Add IK for weapon (MAM-1.0)
+- New GSC function `getWeaponDisplayName( weapon )` (MAM-1.0)
+- GSC function `printLnConsole` accepts a log file name as second argument (MAM-1.0)
+- Fixed wetness not showing on helmets and other rigid meshes (MAM-1.0)
+- Fixed game window opening off-screen when the monitor is disconnected (MAM-1.0)
 - Prevent breaking sp_tool.exe and mp_tool.exe when compiling bsp maps (MAM-1.0)
 - Added support for .bik video in mods folder (MAM-1.0)
 - Added support for German Steam .exe (MAM-1.0)
@@ -44,14 +60,18 @@ Modders can view the full original release of T4M [here](https://www.ugx-mods.co
 
 ## Features
 - Increased asset limits for T5 standard or higher
-  - FX: 600
-  - Image: 4096
-  - Loaded Sound: 2400
-  - Material: 4096
-  - Stringtable: 80
-  - Weapon: 320*
-  - Xmodel: 1500 [r41]
-- Increased memory limit from 314572800 bytes to 343932928 bytes (425721856 bytes in r42 and afterwards)
+  - FX: 2048
+  - Image: 8192
+  - Loaded Sound: 4096
+  - Material: 4096 (only 2048 usable by the renderer)
+  - PhysConstraints: 256
+  - PhysPreset: 256
+  - Rawfile: 2048
+  - XAnim: 16384
+  - Xmodel: 4096
+  - XmodelPieces: 256 (debris sets of breakable dynamic entities)
+  - All asset types combined: 65535
+- Increased memory limit from 314572800 bytes to 1073741824 bytes (originally 343932928 bytes, then 425721856 bytes in r42)
 - Included windowed, no-border mode
 - Unlocked FoV dvars: `cg_fov`, `cg_fovMin`, and `cg_fovScale`
 - Display Dvar types in console
@@ -103,9 +123,8 @@ Installing the T4M mod is extremely simple:
 ## Notes
 - Fullscreen Borderless: Enter this into console -> `r_fullscreen 0;vid_xpos 0;vid_ypos 0;r_noborder 1;vid_restart`
 - Revision 48 of the DLL
-- Confirmed weapon limit to work along with every other asset limitation
 - Mods created that pass the asset limits require users to have T4M
-- Steam and "LanFixed" versions of the game will work with the mod, the CD version may not work
+- Steam and "LanFixed" versions of the game will work with the mod, including german version. However, the CD version may not work.
 
 ## Bugs
 - ~~Vertex Corruption~~ Fixed in r48 with automatic game .exe patch, or user can manually patch [using this](https://ntcore.com/?page_id=371)

@@ -642,7 +642,7 @@ namespace T4M
 		void DB_LinkXAssetEntry_Wrapper();       // → T4_Reconstructed::DB_LinkXAssetEntry
 		void Key_FormatIntroSeconds_Wrapper();   // → T4M::Key_FormatIntroSeconds
 		void R_Cinematic_BinkOpen_Wrapper();     // → T4_Reconstructed::R_Cinematic_BinkOpen (sub_6EB5C0, __usercall esi/edi)
-		//void CIN_PlayCinematic_Wrapper();      // → T4M::CIN_PlayCinematic (sub_46F170, __usercall name@eax, localClientNum@ecx) — disabled
+		void CIN_PlayCinematic_Wrapper();        // → T4M::CIN_PlayCinematic (sub_46F170, __usercall name@eax, localClientNum@ecx)
 		void R_CreateWindow_Wrapper();           // → T4M::R_CreateWindow (sub_6D64F0, __usercall esi)
 
 		// ── Project C++ helpers (unprefixed in the legacy convention) ──────────
@@ -655,8 +655,8 @@ namespace T4M
 		void          DoReturn();
 
 		char          R_Cinematic_BinkOpen(const char* filename, char* errText, unsigned int playbackFlags);
-		// @modified — sub_46F170: "Treyarch" no longer skipped when fs_game is set. Disabled (PatchT4MAM_Cinematic.cpp).
-		//int           CIN_PlayCinematic(int localClientNum, const char* name, int playbackFlags);
+		// @modified — sub_46F170: "Treyarch" skipped when a server runs, not when fs_game is set.
+		int           CIN_PlayCinematic(int localClientNum, const char* name, int playbackFlags);
 	} // extern "C"
 
 	// ─── Script memory tree (PatchT4MAM_ScriptStrings.cpp) ─────────────────────

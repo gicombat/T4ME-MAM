@@ -74,6 +74,7 @@ namespace T4
 		WEAK symbol<dvar_t*> com_introPlayed{ "com_introPlayed" };
 		// Com_Init queues "cinematic Treyarch" while 0; no engine code writes it.
 		WEAK symbol<dvar_t*> com_startupIntroPlayed{ "com_startupIntroPlayed" };
+		WEAK symbol<dvar_t*> com_sv_running{ "sv_running" };
 		WEAK symbol<dvar_t*> snd_menu_master{ "snd_menu_master" };
 		WEAK symbol<dvar_t*> snd_cinematicVolumeScale{ "snd_cinematicVolumeScale" };
 		// cls.uiStarted (clientStatic_s + 0x144)

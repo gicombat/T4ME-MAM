@@ -136,57 +136,57 @@ __declspec(naked) void T4M::R_Cinematic_BinkOpen_Wrapper()
 	}
 }
 
-// DISABLED — uncomment this block, the detour below and the two declarations in T4.h to enable.
-//static_assert(sizeof(clientUIActive_s) == 0x1C, "clientUIActives stride");
-//static_assert(offsetof(clientUIActive_s, connectionState) == 0x10, "connectionState");
-//static_assert(offsetof(CinematicGlob, targetCinematicName) == 0x100, "targetCinematicName");
-//static_assert(offsetof(snd_local_t, volume) == 0x14, "g_snd.volume");
-//
-//// @modified — sub_46F170 (CoD4 CIN_PlayCinematic). Vanilla also returns when the name is "Treyarch"
-//// and fs_game is set, so mods never get the startup movie once com_introPlayed is 1.
-//int T4M::CIN_PlayCinematic(int localClientNum, const char* name, int playbackFlags)
-//{
-//	if ((*com_introPlayed)->current.enabled && I_strnicmp(name, "Treyarch", 0x7FFFFFFF))
-//		return 1;
-//
-//	if ((playbackFlags & CINEMATIC_PLAYBACK_UI) && !crt_stricmp(cinematicGlob->targetCinematicName, name))
-//		return 1;
-//
-//	const float menuMaster = (*snd_menu_master)->current.value;
-//	const float cinematicScale = (*snd_cinematicVolumeScale)->current.value;
-//	const float volume = menuMaster * menuMaster * cinematicScale * cinematicScale * 0.75f;
-//	EnterCriticalSection(cinematicCritSect);
-//	R_Cinematic_StartPlayback_Internal(name, 5, volume);
-//	LeaveCriticalSection(cinematicCritSect);
-//
-//	if (*cls_uiStarted && localClientNum != -1)
-//		UI_SetActiveMenu(localClientNum, 0);
-//	Con_Close(localClientNum);
-//	g_snd->volume.rate = 0.5f;
-//	clientUIActives[localClientNum].connectionState[0] = CA_CINEMATIC;
-//	g_snd->volume.goal = 0.0f;
-//	Voice_StopAllPlayback();
-//	return 1;
-//}
-//
-//// @wrapper — usercall(name@eax, localClientNum@ecx, playbackFlags) ; caller cleans 4.
-//__declspec(naked) void T4M::CIN_PlayCinematic_Wrapper()
-//{
-//	__asm
-//	{
-//		push dword ptr [esp+4]
-//		push eax
-//		push ecx
-//		call T4M::CIN_PlayCinematic
-//		add  esp, 0Ch
-//		ret
-//	}
-//}
+static_assert(sizeof(clientUIActive_s) == 0x1C, "clientUIActives stride");
+static_assert(offsetof(clientUIActive_s, connectionState) == 0x10, "connectionState");
+static_assert(offsetof(CinematicGlob, targetCinematicName) == 0x100, "targetCinematicName");
+static_assert(offsetof(snd_local_t, volume) == 0x14, "g_snd.volume");
+
+// @modified — sub_46F170 (CoD4 CIN_PlayCinematic). Vanilla skips "Treyarch" when fs_game is set; here only
+// when a server runs: +devmap executes before the queued startup movie, which would drop the map.
+int T4M::CIN_PlayCinematic(int localClientNum, const char* name, int playbackFlags)
+{
+	if ((*com_introPlayed)->current.enabled
+		&& (I_strnicmp(name, "Treyarch", 0x7FFFFFFF) || (*com_sv_running)->current.enabled))
+		return 1;
+
+	if ((playbackFlags & CINEMATIC_PLAYBACK_UI) && !crt_stricmp(cinematicGlob->targetCinematicName, name))
+		return 1;
+
+	const float menuMaster = (*snd_menu_master)->current.value;
+	const float cinematicScale = (*snd_cinematicVolumeScale)->current.value;
+	const float volume = menuMaster * menuMaster * cinematicScale * cinematicScale * 0.75f;
+	EnterCriticalSection(cinematicCritSect);
+	R_Cinematic_StartPlayback_Internal(name, 5, volume);
+	LeaveCriticalSection(cinematicCritSect);
+
+	if (*cls_uiStarted && localClientNum != -1)
+		UI_SetActiveMenu(localClientNum, 0);
+	Con_Close(localClientNum);
+	g_snd->volume.rate = 0.5f;
+	clientUIActives[localClientNum].connectionState[0] = CA_CINEMATIC;
+	g_snd->volume.goal = 0.0f;
+	Voice_StopAllPlayback();
+	return 1;
+}
+
+// @wrapper — usercall(name@eax, localClientNum@ecx, playbackFlags) ; caller cleans 4.
+__declspec(naked) void T4M::CIN_PlayCinematic_Wrapper()
+{
+	__asm
+	{
+		push dword ptr [esp+4]
+		push eax
+		push ecx
+		call T4M::CIN_PlayCinematic
+		add  esp, 0Ch
+		ret
+	}
+}
 
 void PatchT4MAM_Cinematic()
 {
-	//Detours::X86::DetourFunction(T4M::GetAddress("CIN_PlayCinematic"),
-	//	(uintptr_t)&T4M::CIN_PlayCinematic_Wrapper, Detours::X86Option::USE_JUMP);
+	Detours::X86::DetourFunction(T4M::GetAddress("CIN_PlayCinematic"),
+		(uintptr_t)&T4M::CIN_PlayCinematic_Wrapper, Detours::X86Option::USE_JUMP);
 
 	// Path builder, through a naked wrapper (usercall esi/edi).
 	Detours::X86::DetourFunction((uintptr_t)T4M::GetAddress("R_Cinematic_BinkOpen"),
