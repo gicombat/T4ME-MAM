@@ -1,9 +1,8 @@
-// View model tags driven by clip ammo (plans/plan_weapon_clip_hide_tags.md):
+// View model tags driven by clip ammo:
 // - clipHideTag<1..12> (tag) / clipHideTag<1..12>Ammo: hidden while the clip holds that many rounds or fewer;
 // - clipHideTag<1..12>Follow: degrees clipFollowTag turns about its clipFollowAxis while that tag is hidden.
-// During a reload the shown ammo is the clip until the anim's show_full_magazine note (Vanguard), the clip after
-// the reload from it (from the start without the note); the follower is only turned when the note falls inside
-// the anim (magazine swapped off screen), else the reload anim poses it.
+// During a reload the shown ammo becomes the reloaded clip at the anim's show_full_magazine note (from the start
+// without the note); the follower is only turned when the note falls inside the anim, else the reload anim poses it.
 // - clipHideEffect on clipHideEffectTag / clipHideSound: when a shot takes the clip down to a tag's ammo.
 // - clipSpinTag turns about its clipSpinAxis by clipSpinOffset + clipSpinDegrees * rounds fired / clip size
 //   (shown ammo, as above: a pan magazine).
@@ -233,9 +232,8 @@ namespace T4M
 		}
 	}
 
-	// @new — under the DObj lock, after Watch_PostSkel (PatchT4MAM_DObjPose.cpp): clipFollowTag and the bones
-	// under it turn about its local clipFollowAxis by the follow angles of the hidden tags. `before` = skel
-	// bits before the first DObjCalcSkel: a bone already turned this frame is not turned again.
+	// @new — under the DObj lock, after Watch_PostSkel: clipFollowTag and the bones under it turn about its local
+	// clipFollowAxis. `before` = skel bits before the first DObjCalcSkel: a bone already turned this frame is skipped.
 	void ClipFollow_PostSkel(DObj_s* obj, const cpose_t* pose, const int* before)
 	{
 		if (!pose || pose != &cgArray->viewModelPose || !obj->models)
@@ -261,8 +259,7 @@ namespace T4M
 			TurnTag(obj, before, tag, weapDef->clipFollowAxis, deg);
 	}
 
-	// @new — under the DObj lock, after ClipFollow_PostSkel (PatchT4MAM_DObjPose.cpp): clipSpinTag turns by
-	// clipSpinOffset + clipSpinDegrees * rounds fired / clip size, from the shown ammo (reloads included).
+	// @new — under the DObj lock, after ClipFollow_PostSkel: clipSpinTag turns with the rounds fired (shown ammo).
 	void ClipSpin_PostSkel(DObj_s* obj, const cpose_t* pose, const int* before)
 	{
 		if (!pose || pose != &cgArray->viewModelPose || !obj->models)
@@ -285,9 +282,8 @@ namespace T4M
 			TurnTag(obj, before, tag, weapDef->clipSpinAxis, deg);
 	}
 
-	// @new — from the midhook at the entry of sub_46A5B0 (brass of a shot), where the vanilla view brass is bolted
-	// to the view model: the local player's shot that leaves the clip at a tag's ammo plays clipHideEffect on
-	// clipHideEffectTag and clipHideSound. Bolt-action weapons reach sub_46A5B0 on rechamber only.
+	// @new — midhook at the entry of sub_46A5B0 (brass of a shot): the local player's shot that leaves the clip at a tag's
+	// ammo plays clipHideEffect and clipHideSound. Bolt-action weapons only get there on rechamber.
 	extern "C" void __cdecl ClipHide_OnEjectBrass(int localClientNum, const entityState_s* ent, unsigned int weapon)
 	{
 		const playerState_s* ps = &cgArray->predictedPlayerState;

@@ -2,13 +2,9 @@
 // T4M project
 //
 // Component: clientdll
-// Purpose: AI limit phase 8.2 - reconstructions detoured so that their accesses to
-//          actor_s::sentientInfo / vis_blockers go through T4M::Actor_SentientInfo /
-//          T4M::Actor_VisBlocker (side table, see PatchT4MAM_ActorSentientInfo.cpp).
-//          CoD4 actor_script_cmd.cpp / sentient_script_cmd.cpp: clearenemy, isknownenemyinradius,
-//          getclosestenemysqdist
-//
-//          R&D analysis/actor_sentientinfo_sidetable.md
+// Purpose: Reconstructions that reach actor_s::sentientInfo / vis_blockers through the T4M accessors
+//          (PatchT4MAM_ActorSentientInfo.cpp), otherwise 1:1 with vanilla, inlined callees included.
+//          CoD4 actor_script_cmd.cpp / sentient_script_cmd.cpp.
 //
 // Started: 2026-09-19
 // ==========================================================
@@ -31,11 +27,7 @@ static_assert(offsetof(actor_s, lastEnemySightPosValid) == 0x203C, "actor_s::las
 static_assert(offsetof(actor_s, eState) == 0xB8C && offsetof(actor_s, stateLevel) == 0xBB4, "actor_s::eState/stateLevel");
 static_assert(offsetof(T4::engine::threat_bias_t, threatTable) == 0x20, "threat_bias_t::threatTable");
 
-// @modified — WaW 0x4DE2E0 (method "clearenemy") / CoD4 game/actor_script_cmd.cpp
-//   ActorCmd_ClearEnemy, with Sentient_SetEnemy(self->sentient, NULL, 1) and
-//   EntHandle::setEnt(NULL) inlined exactly as vanilla. 1:1 with vanilla except
-//   sentientInfo goes through the T4M accessor.
-//   DETOURED — do not call directly.
+// @modified — WaW 0x4DE2E0 "clearenemy", CoD4 ActorCmd_ClearEnemy. DETOURED — do not call directly.
 void T4_Reconstructed::ActorCmd_ClearEnemy(scr_entref_t entref)
 {
 	actor_s* self;
@@ -127,12 +119,8 @@ void T4_Reconstructed::ActorCmd_ClearEnemy(scr_entref_t entref)
 	T4_Reconstructed::Actor_UpdateLastEnemySightPos(actor);   // vanilla: tail jmp
 }
 
-// @modified — WaW 0x4DEC10 (method "isknownenemyinradius") / CoD4 game/actor_script_cmd.cpp
-//   ActorCmd_IsKnownEnemyInRadius with Actor_IsKnownEnemyInRegion(self, NULL, pos, radius)
-//   and Actor_IsDying inlined as vanilla. 1:1 with vanilla except:
-//   - the sentientInfo row is walked from T4M::Actor_SentientInfo(self, 0);
-//   - the loop bound is NEW_MAX_SENTIENTS instead of vanilla's baked 36 (cmp edx,24h @0x4DED17).
-//   DETOURED — do not call directly.
+// @modified — WaW 0x4DEC10 "isknownenemyinradius", CoD4 ActorCmd_IsKnownEnemyInRadius. Loop bound NEW_MAX_SENTIENTS
+// instead of 36 (cmp edx,24h @0x4DED17). DETOURED — do not call directly.
 void T4_Reconstructed::ActorCmd_IsKnownEnemyInRadius(scr_entref_t entref)
 {
 	actor_s* self;
@@ -186,11 +174,7 @@ void T4_Reconstructed::ActorCmd_IsKnownEnemyInRadius(scr_entref_t entref)
 	T4::engine::Scr_AddInt(T4::engine::SCRIPTINSTANCE_SERVER, 1);
 }
 
-// @modified — WaW 0x566E80 (method "getclosestenemysqdist") / CoD4 game/sentient_script_cmd.cpp
-//   SentientCmd_GetClosestEnemySqDist, with Sentient_Get, Sentient_EnemyTeam,
-//   Actor_CheckIgnore and Scr_AddFloat inlined as vanilla. 1:1 with vanilla except
-//   sentientInfo goes through the T4M accessor.
-//   DETOURED — do not call directly.
+// @modified — WaW 0x566E80 "getclosestenemysqdist", CoD4 SentientCmd_GetClosestEnemySqDist. DETOURED — do not call directly.
 void T4_Reconstructed::SentientCmd_GetClosestEnemySqDist(scr_entref_t entref)
 {
 	sentient_s* self;

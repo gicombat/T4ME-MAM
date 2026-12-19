@@ -8,11 +8,8 @@
 
 namespace T4M
 {
-    // sub_41D360 (BG_RegisterWeapon registrar) is called once per weapon load.
-    // At entry, eax = WeaponDef*. Hook applies defaults to fields that the
-    // .weapon text parser left at zero (no token authored).
-    //
-    // Sentinel: iLowReadyInTime == 0 && iLowReadyOutTime == 0 => not authored.
+    // sub_41D360 (BG_RegisterWeapon registrar), once per weapon load, eax = WeaponDef*. Fills the fields the .weapon left at
+    // zero; iLowReadyInTime == 0 && iLowReadyOutTime == 0 = not authored.
     static void ApplyLowReadyDefaults(WeaponDef* w)
     {
         if (!w) 
@@ -23,29 +20,20 @@ namespace T4M
             w->iLowReadyInTime   = 200;
             w->iLowReadyLoopTime = 0;     // 0 = infinite, exit via SetLowReady(0)
             w->iLowReadyOutTime  = 200;
-            // offsets/rotations stay at 0 (no pose deviation)
-            // anim string pointers stay NULL (engine fallback handled in phase 4)
+            // offsets/rotations stay at 0 (no pose deviation), anim names stay NULL (sidleAnim fallback at tree build)
         }
     }
 }
 
-// =============================================================================
-// Phase 4 - viewmodel anim tree extension
-//
-//   Capacity bump:    0x00464A57 byte 25h -> 28h (35 -> 38 slots)
-//   Tree extend hook: 0x00464AE0 mid-hook adds slots 0x25/0x26/0x27 from WeaponDef
-//   Chooser detour:   call site 0x00469B15 redirects sub_4643A0 -> our wrapper
-// =============================================================================
+// Viewmodel anim tree extension, slots 0x25.. of T4M (lowReady, reload ext, anim variants):
+//   0x00464A57  capacity 25h -> T4M::VM_SLOT_COUNT (39h)
+//   0x00464AE0  mid-hook, adds the slots from WeaponDef
+//   0x00469B15  chooser call site, sub_4643A0 -> our wrapper
 
 namespace T4M
 {
-    // @wrapper — Anim_AddTreeSlot (sub_60C8E0) is __usercall: the anim NAME is
-    // passed in EDI (ambient), with (tree, slot) on the stack (vanilla pushes
-    // slot then tree; caller-cleans). Vanilla sub_464A50 keeps the name live in
-    // EDI across the preceding Anim_RegisterByName call, so the slot getter
-    // re-resolves the right anim. The cdecl symbol Anim_AddTreeSlot(tree, slot)
-    // can't set EDI, so EDI stays stale -> DB_FindXAssetHeader(XANIM, garbage)
-    // -> "Could not load xanim <garbage>". This thunk loads EDI = name.
+    // @wrapper — Anim_AddTreeSlot (sub_60C8E0), usercall(name@edi, tree, slot); caller cleans. The cdecl symbol leaves edi
+    // stale -> "Could not load xanim <garbage>".
     static void Call_Anim_AddTreeSlot(void* tree, int slot, const char* name)
     {
         static void* fn = (void*)T4M::GetAddress("Anim_AddTreeSlot");  // sub_60C8E0
@@ -86,15 +74,11 @@ extern "C" void __cdecl T4M_ChooserHook_LowReady(playerState_s* ps, void* arg_4)
     ((void(__cdecl*)(playerState_s*, void*))T4M::GetAddress("CG_ViewmodelAnim_Chooser"))(ps, arg_4);
 }
 
-// =============================================================================
-// Single entry-point — installs all lowReady patches (defaults + reload block + anim tree).
-// Translation/rotation pose pulls are handled in PatchT4MAM_WeaponState.cpp via the
-// T4_Reconstructed::CG_ApplyViewmodelMoveOfs / CG_ApplyViewmodelRotOfs detours.
-// =============================================================================
+// Installs all lowReady patches. The pose pulls are in PatchT4MAM_WeaponState.cpp.
 
 void PatchT4MAM_LowReady()
 {
-    // Phase 1 - post-load defaults hook on BG_RegisterWeapon entry.
+    // Post-load defaults hook on BG_RegisterWeapon entry.
     
     static auto weapon_register_hook = safetyhook::create_mid(T4M::GetAddress("BG_RegisterWeapon_hook"),
         [](SafetyHookContext& ctx)
@@ -106,11 +90,10 @@ void PatchT4MAM_LowReady()
             T4M::AnimVariants_ApplyWeaponDefDefaults((WeaponDef*)ctx.eax);
         });
 
-    // Phase 3 - the RELOAD_START block (lowReady intent or LOWREADY_* state) now lives at the
-    // top of T4M::PM_BeginWeaponReload (PatchT4MAM_Reload.cpp), which detours the same entry.
+    // The RELOAD_START block (lowReady intent or LOWREADY_* state) is at the top of
+    // T4M::PM_BeginWeaponReload (PatchT4MAM_Reload.cpp).
 
-    // Phase 4 - viewmodel anim tree extension.
-    // 0x25 -> 0x39 (lowReady 0x25-0x27, reload ext 0x28, anim variants 0x29-0x38)
+    // Viewmodel anim tree: 0x25 -> 0x39 slots (lowReady 0x25-0x27, reload ext 0x28, anim variants 0x29-0x38)
     Memory::VP::Patch<uint8_t>(T4M::GetAddress("viewmodelAnimSlotCapacity_imm_site"), T4M::VM_SLOT_COUNT);
     // Root blend node children 1..0x24 -> 1..0x38: slots past the vanilla root are otherwise
     // orphaned, and playing one leaves the root with no weighted child (bind pose).
@@ -119,8 +102,7 @@ void PatchT4MAM_LowReady()
     // slots 1..0x24; a slot past that bound is never weighted in.
     Memory::VP::Patch<uint8_t>(T4M::GetAddress("CG_ViewmodelAnim_SetSlotBlend_slotCount_site"), T4M::VM_SLOT_COUNT);   // cmp esi, 25h -> 39h
 
-    // Relocate dword_8DD5B0 (slot -> WeaponDef-field-offset table) to add 3
-    // entries for our slots 0x25/0x26/0x27.
+    // Relocate dword_8DD5B0 (slot -> WeaponDef time field offset) to add entries for the T4M slots.
     static DWORD* newSlotOffsetTable = (DWORD*)VirtualAlloc(NULL, 0x100, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
     
     if (newSlotOffsetTable) 
@@ -138,8 +120,8 @@ void PatchT4MAM_LowReady()
         Memory::VP::Patch<DWORD>(T4M::GetAddress("viewmodelAnimSlotOffsetTable_ref_site"), (DWORD)newSlotOffsetTable);
     }
     
-    // Tree extend hook: at 0x00464AE0 we add slots 0x25/0x26/0x27 with
-    // slowReadyInAnim/LoopAnim/OutAnim or sidleAnim fallback.
+    // Tree extend hook (0x00464AE0): registers the T4M slots, an empty name falls back to sidleAnim (reload start: to
+    // sreloadStartAnim first).
     
     static auto tree_extend_hook = safetyhook::create_mid(T4M::GetAddress("viewmodelAnim_treeExtend_site"), [](SafetyHookContext& ctx)
     {

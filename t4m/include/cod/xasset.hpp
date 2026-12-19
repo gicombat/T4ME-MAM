@@ -5652,13 +5652,13 @@ namespace T4
 		ASSERT_STRUCT_OFFSET(XZoneInfo, allocFlags, 0x4);
 		ASSERT_STRUCT_OFFSET(XZoneInfo, freeFlags, 0x8);
 
-		struct XZoneLoadedEntry                 // stride 0x44 (68 octets)
+		struct XZoneLoadedEntry                 // stride 0x44 (68 bytes)
 		{
-			unsigned short zoneFileIndex;       // +0x00 : index dans byte_D04CB0 (table des noms de fichiers)
+			unsigned short zoneFileIndex;       // +0x00 : index into byte_D04CB0 (zone file name table)
 			unsigned short pad;                 // +0x02
-			int            allocFlags;          // +0x04 : flags d'allocation (copié depuis XZoneInfo)
-			int            memHandle;           // +0x08 : handle mémoire (passé à DB_FreeXZoneMemory)
-			int            runtimeData[14];     // +0x0C–+0x40 : données runtime (cleared à l'unload)
+			int            allocFlags;          // +0x04 : allocation flags (copied from XZoneInfo)
+			int            memHandle;           // +0x08 : memory handle (passed to DB_FreeXZoneMemory)
+			int            runtimeData[14];     // +0x0C–+0x40 : runtime data (cleared on unload)
 		};
 		ASSERT_STRUCT_SIZE(XZoneLoadedEntry, 0x44);
 		ASSERT_STRUCT_OFFSET(XZoneLoadedEntry, zoneFileIndex, 0x00);

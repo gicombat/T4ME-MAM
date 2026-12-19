@@ -2,13 +2,9 @@
 // T4M project
 //
 // Component: clientdll
-// Purpose: AI limit phase 8.2 - reconstructions detoured so that their accesses to
-//          actor_s::sentientInfo / vis_blockers go through T4M::Actor_SentientInfo /
-//          T4M::Actor_VisBlocker (side table, see PatchT4MAM_ActorSentientInfo.cpp).
-//          CoD4 actor_threat.cpp / actor_turret.cpp: Actor_IsFullyAware, Actor_UpdateSingleThreat, Actor_UpdateThreat,
-//          Actor_CanAttackAll, Actor_FlagEnemyUnattackable, Actor_Turret_Think
-//
-//          R&D analysis/actor_sentientinfo_sidetable.md
+// Purpose: Reconstructions that reach actor_s::sentientInfo / vis_blockers through the T4M accessors
+//          (PatchT4MAM_ActorSentientInfo.cpp), otherwise 1:1 with vanilla, inlined callees included.
+//          CoD4 actor_threat.cpp / actor_turret.cpp.
 //
 // Started: 2026-09-19
 // ==========================================================
@@ -23,8 +19,7 @@ using T4::engine::sentient_info_t;
 using T4::engine::gentity_s;
 using T4::engine::pathnode_t;
 
-// T4::engine::actor_s / sentient_s / gentity_s field offsets this file relies on.
-// cod/ ASSERT_STRUCT_* are inert in C++ (CLAUDE.md), so they are checked here.
+// Field offsets this file relies on (the ASSERT_STRUCT_* of cod/ check nothing in C++).
 static_assert(sizeof(gentity_s) == 0x378, "gentity_s");
 static_assert(sizeof(sentient_s) == 0x88, "sentient_s");
 static_assert(offsetof(gentity_s, r) + offsetof(T4::engine::entityShared_s, currentOrigin) == 0x160, "gentity_s::r.currentOrigin");
@@ -103,15 +98,8 @@ namespace
 	}
 }
 
-// ==========================================================
-// Actor_FlagEnemyUnattackable — loc_4E31E0 (not an IDA proc). Only entry: the tail jmp at
-// 0x4D958F from ActorCmd_FlagEnemyUnattackable (0x4D9550, "flagenemyunattackable",
-// actor method table 0x83C9D4). No other code or data reference reaches its body.
-// ==========================================================
-
-// @modified — loc_4E31E0 / CoD4 game/actor_threat.cpp Actor_FlagEnemyUnattackable. 1:1 with vanilla
-//   except sentientInfo/vis_blockers go through the T4M accessors.
-//   DETOURED — do not call directly.
+// @modified — loc_4E31E0 (not an IDA proc), CoD4 Actor_FlagEnemyUnattackable. Only entry: the tail jmp at 0x4D958F from
+// ActorCmd_FlagEnemyUnattackable. DETOURED — do not call directly.
 void T4_Reconstructed::Actor_FlagEnemyUnattackable(actor_s* self)
 {
 	const unsigned short number = self->sentient->targetEnt.number;
@@ -143,13 +131,7 @@ __declspec(naked) void T4M::Actor_FlagEnemyUnattackable_Wrapper()
 	}
 }
 
-// ==========================================================
-// Actor_IsFullyAware — sub_4E3270
-// ==========================================================
-
-// @modified — sub_4E3270 / CoD4 game/actor_threat.cpp Actor_IsFullyAware. 1:1 with vanilla except
-//   sentientInfo/vis_blockers go through the T4M accessors.
-//   DETOURED — do not call directly.
+// @modified — sub_4E3270, CoD4 Actor_IsFullyAware. DETOURED — do not call directly.
 int T4_Reconstructed::Actor_IsFullyAware(actor_s* self, sentient_s* enemy, int isCurrentEnemy)
 {
 	sentient_info_t* const info = T4M::Actor_SentientInfo(self, SentientIndex(enemy));
@@ -193,13 +175,8 @@ __declspec(naked) void T4M::Actor_IsFullyAware_Wrapper()
 	}
 }
 
-// ==========================================================
-// Actor_UpdateSingleThreat — sub_4E3540 (stdcall, retn 8)
-// ==========================================================
-
-// @modified — sub_4E3540 / CoD4 game/actor_threat.cpp Actor_UpdateSingleThreat. 1:1 with vanilla
-//   except sentientInfo/vis_blockers go through the T4M accessors. WaW retail: no debug strings.
-//   DETOURED — do not call directly.
+// @modified — sub_4E3540, CoD4 Actor_UpdateSingleThreat (no debug strings in WaW). stdcall, retn 8.
+// DETOURED — do not call directly.
 int __stdcall T4_Reconstructed::Actor_UpdateSingleThreat(actor_s* self, sentient_s* enemy)
 {
 	sentient_info_t* const info = T4M::Actor_SentientInfo(self, SentientIndex(enemy));
@@ -314,14 +291,7 @@ int __stdcall T4_Reconstructed::Actor_UpdateSingleThreat(actor_s* self, sentient
 	return T4::game::Actor_ThreatFlashed(enemy) + threat;
 }
 
-// ==========================================================
-// Actor_UpdateThreat — sub_4E3900 (stdcall, retn 4)
-// ==========================================================
-
-// @modified — sub_4E3900 / CoD4 game/actor_threat.cpp Actor_UpdateThreat. 1:1 with vanilla except
-//   sentientInfo/vis_blockers go through the T4M accessors. The bIgnoreAll branch keeps vanilla's
-//   inlined Sentient_SetEnemy(self->sentient, NULL, 1).
-//   DETOURED — do not call directly.
+// @modified — sub_4E3900, CoD4 Actor_UpdateThreat. stdcall, retn 4. DETOURED — do not call directly.
 void __stdcall T4_Reconstructed::Actor_UpdateThreat(actor_s* self)
 {
 	if ((*T4::engine::ai_threatUpdateInterval)->current.integer)
@@ -477,13 +447,7 @@ void __stdcall T4_Reconstructed::Actor_UpdateThreat(actor_s* self)
 	T4::game::Sentient_SetEnemy(selfSentient, bestEnt, 1);
 }
 
-// ==========================================================
-// Actor_CanAttackAll — sub_4E3CF0 (stdcall, retn 4)
-// ==========================================================
-
-// @modified — sub_4E3CF0 / CoD4 game/actor_threat.cpp Actor_CanAttackAll. 1:1 with vanilla except
-//   sentientInfo/vis_blockers go through the T4M accessors.
-//   DETOURED — do not call directly.
+// @modified — sub_4E3CF0, CoD4 Actor_CanAttackAll. stdcall, retn 4. DETOURED — do not call directly.
 void __stdcall T4_Reconstructed::Actor_CanAttackAll(actor_s* self)
 {
 	const int enemyTeam = EnemyTeamOf(self->sentient->eTeam);
@@ -495,16 +459,8 @@ void __stdcall T4_Reconstructed::Actor_CanAttackAll(actor_s* self)
 		T4M::Actor_SentientInfo(self, SentientIndex(other))->attackTime = 0;
 }
 
-// ==========================================================
-// Actor_Turret_Think — 0x4E5060 (not an IDA proc, ends at 0x4E5359). Only reference: AI state
-// function table of species 0 (off_8DC3C8[0] = 0x83CE38, 7 dwords per state), row AIS_TURRET
-// (0x83CE70), slot pfnThink (+0x10) = 0x83CE80. Called as `mov ecx, actor ; call [tbl+state*0x1C+0x10]`
-// from sub_4B6450 (0x4B650A).
-// ==========================================================
-
-// @modified — 0x4E5060 / CoD4 game/actor_turret.cpp Actor_Turret_Think. 1:1 with vanilla except
-//   sentientInfo/vis_blockers go through the T4M accessors.
-//   DETOURED — do not call directly.
+// @modified — 0x4E5060 (not an IDA proc), CoD4 Actor_Turret_Think. Only reference: pfnThink of AIS_TURRET in the AI state
+// table (0x83CE80), called with actor@ecx from sub_4B6450. DETOURED — do not call directly.
 int T4_Reconstructed::Actor_Turret_Think(actor_s* self)
 {
 	if (self->Path.wPathLen)

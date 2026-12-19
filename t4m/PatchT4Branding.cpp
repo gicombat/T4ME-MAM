@@ -13,9 +13,7 @@
 
 const char* SetConsoleVersion()
 {
-	// The AI tag is resolved here rather than baked into the version macros: branding
-	// runs before the AI patch, but the engine calls this back later, so by then the
-	// tag says what actually happened - not just what was compiled in.
+	// Resolved here, not in the version macros: the engine calls this back after the AI patch has run.
 	const char* ai = T4M::AiLimitStatusTag();
 
 	if (IsUsingVulkan == 1)

@@ -81,7 +81,7 @@ export namespace T4
 
 		export int __cdecl CG_GetPlayerWeapon(T4::engine::playerState_s* a1, int a2)
 		{
-			return cdecl_call<int>(0x46BF90, a1, a2);
+			return cdecl_call<int>(T4M::GetAddress("CG_GetPlayerWeapon"), a1, a2);
 		}
 
 		void vectoangles(const float* vec, float* angles)
@@ -114,17 +114,6 @@ export namespace T4
 				angles[1] = yaw;
 				angles[2] = 0.0f;
 			}
-		}
-
-		T4::dvar::dvar_s* __cdecl Dvar_RegisterVariant(
-			const char* name,
-			T4::dvar::dvarType32_t type,
-			T4::dvar::DvarFlags32 flags,
-			T4::dvar::DvarValue dval,
-			T4::dvar::DvarLimits dom,
-			const char* desc)
-		{
-			return cdecl_call<T4::dvar::dvar_s*>(0x5EED90, name, type, flags, dval, dom, desc);
 		}
 	}
 }

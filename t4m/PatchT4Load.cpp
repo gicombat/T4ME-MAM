@@ -38,19 +38,11 @@ namespace T4M
 		if (found == -1) 
 			return;
 
-		// Mark the slot free. Out-of-order frees are ALLOWED: the slot's PMem space is
-		// reclaimed only once every slot above it is also freed (a temporary hole).
-		// This matches vanilla PMem_FreeIndex, which merely asserts on a hole — and that
-		// assert is disabled in release. The old ERR_FATAL here (a T4M addition) fired
-		// under the DB writer lock during unload, longjmp'd out before DB_WriterRelease,
-		// leaked the writer lock, and every later DB reader then span forever: the silent
-		// map-load freeze on any map that has a localization file (see t4m_fsdiag.log
-		// LIFOVIOLATION captures, e.g. localized_french_surv_ger_seelow under surv_ger_seelow).
+		// Out-of-order frees are allowed, as in vanilla PMem_FreeIndex: the space comes back once every slot above is free too.
+		// An ERR_FATAL here would longjmp out under the DB writer lock and hang every later DB reader (map-load freeze).
 		pool->entries[found].name = NULL;
 
-		// Pop every trailing free slot from the top (reclaims this free, plus any holes
-		// below it that are now exposed). If `found` was not the top, nothing is popped
-		// yet — the hole waits until the slots above it free.
+		// Pop every trailing free slot, holes below it included.
 		for (;;)
 		{
 			int top = pool->count;
@@ -117,9 +109,7 @@ namespace T4M
 		T4::engine::DB_CleanupAssetRefs();  // sub_48F670 — iterates db_hashTable, returns entries to the free list
 		T4::engine::DB_PostUnloadCleanup(); // sub_48F9B0
 
-		// --- Phase 5: LIFO final cleanup (log + PMem_Free + clear zone name) ---
-		// All zones are freed in the reverse order of their allocation, which
-		// respects the strict LIFO of the PMem pool for all zones (vanilla + T4M).
+		// --- Phase 5: PMem_Free in reverse allocation order (strict LIFO) + clear the zone names ---
 		for (int z = *T4::engine::g_zoneCount - 1; z >= 0; z--)
 		{
 			DB_ZoneEntryCleanup(&T4::engine::g_zoneLoaded[z]);
@@ -279,10 +269,8 @@ namespace T4M
 		// ── PHASE 2: post-unload hash table cleanup ──────────────────────────
 		T4::engine::DB_PostUnloadCleanup(); // sub_48F9B0 — walks db_hashTable, frees orphan entries
 
-		// ── PHASE 3: remove zones from g_zoneLoaded (hardcoded bits) ─────────
-		// Each bit = one independent LIFO pass.
-		// NOTE: 0x004 and 0x400 are absent (permanent flags, never unloaded).
-		// NOTE: 0x1000 is also absent → manual T4M Phase 3 is mandatory.
+		// ── PHASE 3: remove zones from g_zoneLoaded, one LIFO pass per bit ───────
+		// 0x004 and 0x400 are absent (permanent flags); 0x1000 too, hence the manual T4M phase 3.
 		static const int priorityBits[] =
 		{
 			T4::engine::XZoneFlags::ZONE_T4M_MAP_LOCA, T4::engine::XZoneFlags::ZONE_T4M_PATCH_EX,
@@ -522,16 +510,11 @@ namespace T4M
 			T4::engine::XZoneFlags::ZONE_UI);
 	}
 
-	// =====================================================================
-	// @modified — replaces sub_48F260
-	// Removed the "_patch → default.ff" fallback
-	// =====================================================================
+	// @modified — sub_48F260 without the "_patch → default.ff" fallback
 	__declspec(noinline)
 	void DB_ProcessZoneQueue()
 	{
-		// Vanilla first-check: if the counter is 0 on entry, return without
-		// resetting or signalling. Fast path when the worker was woken by a
-		// non-load event.
+		// Vanilla: counter at 0 on entry = return without resetting or signalling (worker woken by a non-load event).
 		if (*T4::engine::g_zonesToLoad == 0)
 			return;
 
@@ -563,9 +546,8 @@ namespace T4M
 					}
 					else*/
 					{
-						// Dropping a zone is silent in vanilla too: DB_OpenZoneFile only warns on
-						// channel 10 for _load / _patch / default / localized_ names. Every asset it
-						// carried later freezes its first requester in DB_FindXAssetHeader.
+						// Vanilla drops a zone silently (DB_OpenZoneFile only warns for a few names); its assets then freeze their first
+						// requester in DB_FindXAssetHeader.
 						T4::engine::Com_PrintWarning(0, "[T4M] - zone dropped, could not open '%s' (allocFlags 0x%X)\n",
 							entry->name, entry->allocFlags);
 						*T4::engine::g_pendingZoneCount -= 1;

@@ -2,13 +2,7 @@
 // T4M project
 //
 // Component: clientdll
-// Purpose:   Temporary / experimental detour and recreation of original function
-//            for easy enable/disable during debugging.
-//
-//   The experimental functions themselves live in T4.cpp. This
-//   file only handles detour installation, so uncommenting a
-//   single line here is all that is needed to flip an experiment
-//   on for the next rebuild.
+// Purpose:   Experimental detours. The functions live in T4.cpp; uncomment a line here to enable one.
 // ==========================================================
 
 #include "StdInc.h"
@@ -23,31 +17,10 @@
 #include <Timeapi.h>
 #pragma comment(lib, "winmm.lib")
 
-// ==========================================================
-// Faithful C++ reconstructions of 6 engine functions identified from
-// CoDWaW LanFixed.exe.asm:
-//
-//   sub_6E9C00  Material_RegisterHandle
-//   sub_6E9CB0  Material_InitDefault
-//   sub_6D6AD0  R_Init
-//   sub_644BE0  Com_PostInit_Video   ("CL_InitCGame" per user hypothesis)
-//   sub_59CEB0  Com_Init_Inner       (Common init body, prints build banner)
-//   sub_59D710  Com_Init_TryBlock    (SEH wrapper around sub_59CEB0)
-//
-// Out of scope:
-//   sub_59A2C0  Com_Printf           (already exposed in T4.cpp)
-//   sub_59F780  Dvar_SetFromDvar_f   (console cmd handler)
-//
-// IMPORTANT — T4M init constraint:
-//   These reconstructions call Com_Printf / Com_Error etc.  DO NOT invoke
-//   them from PatchT4_*() bodies executed via Sys_RunInit → PatchT4().
-//   Safe to call only at runtime (post-Com_Init, hooks, cbuf).
-// ==========================================================
+// Reconstructions of 6 engine init functions. They print (Com_Printf / Com_Error): only call them after Com_Init,
+// never from a PatchT4_*() body run by Sys_RunInit.
 
-// ---------------------------------------------------------------------------
-// Forward-declare every engine symbol we dispatch to.  Everything is
-// __cdecl unless noted.  Typedef/static-pointer pattern matches T4.cpp.
-// ---------------------------------------------------------------------------
+// Engine symbols called below, __cdecl unless noted.
 namespace Engine
 {
 	// ---- Com / Sys / Cbuf --------------------------------------------------
@@ -113,9 +86,7 @@ namespace Engine
 	typedef void(__cdecl* UI_LoadCinematic_t)  (void);                               // sub_71EFC0
 	typedef void(__cdecl* MatReg_Singlethread_t)(const char* name, int flags);       // sub_6E9B80
 
-	// Com_PostInit_Video internals
-	// sub_47A1C0 is an IDA __usercall (stack passes 4 floats, edi = dest).
-	// We invoke it locally via a cdecl cast at the call site — no typedef needed here.
+	// Com_PostInit_Video internals. sub_47A1C0 is usercall (4 floats on the stack, edi = dest): cast at the call site.
 	typedef void(__cdecl* Com_InitSessionFinalize_t)(void);                          // sub_46FA40
 
 	// ---- Resolved pointers -------------------------------------------------
@@ -181,10 +152,7 @@ namespace Engine
 	static const Com_InitSessionFinalize_t     Com_InitSessionFinalize = (Com_InitSessionFinalize_t)0x0046FA40;
 }
 
-// ---------------------------------------------------------------------------
-// Raw globals referenced by the reconstructions.
-// Each address is annotated with the ASM label from the disassembly.
-// ---------------------------------------------------------------------------
+// Raw globals, named by their ASM label.
 namespace G
 {
 	// --- engine-wide ---------------------------------------------------------
@@ -252,9 +220,7 @@ namespace G
 	static DWORD* const    g_3DCB4DC_fontDefault = (DWORD*)0x03DCB4DC; // qword_3DCB4D8+4 (high dword of qword)
 }
 
-// ---------------------------------------------------------------------------
-// Struct layout for Material_InitDefault's table at 0x82AD60..0x82AFA0
-// ---------------------------------------------------------------------------
+// Material_InitDefault's table at 0x82AD60..0x82AFA0
 struct DefaultMaterialEntry
 {
 	const char* name;     // [esi+0]
@@ -264,32 +230,15 @@ struct DefaultMaterialEntry
 static const uintptr_t ADDR_defaultMaterialTable = 0x0082AD60;
 static const uintptr_t ADDR_defaultMaterialTable_end = 0x0082AFA0;
 
-// ===========================================================================
-// 1. Material_RegisterHandle  —  sub_6E9C00  (0x6E9C00)
-// ---------------------------------------------------------------------------
-// ASM:
-//    mov   eax, [esp+4]
-//    push  0FFFFFFFFh          ; user=-1
-//    push  1                   ; createIfMissing=true
-//    push  eax                 ; name
-//    push  6                   ; ASSET_TYPE_MATERIAL
-//    call  sub_48DA30          ; DB_FindXAssetHeader
-//    add   esp, 10h
-//    retn
-// ---------------------------------------------------------------------------
+// 1. Material_RegisterHandle — sub_6E9C00: DB_FindXAssetHeader(ASSET_TYPE_MATERIAL, name, 1, -1)
 extern "C" void* __cdecl Material_RegisterHandle(const char* name)
 {
 	// Route through the detoured reconstruction (sub_48DA30) instead of the raw vanilla pointer.
 	return T4_Reconstructed::DB_FindXAssetHeader(/*ASSET_TYPE_MATERIAL=*/6, name, /*useDefault=*/true, /*timeoutMs=*/-1);
 }
 
-// ===========================================================================
-// 2. Material_InitDefault  —  sub_6E9CB0  (0x6E9CB0)
-// ---------------------------------------------------------------------------
-// ASM walks the {name, Material**} table at 0x82AD60..0x82AFA0, picking
-// Material_RegisterHandle (singlethread) or sub_6E9B80 (multithread)
-// based on the dvar at 0x1F552FC.  Com_Error if the material is missing.
-// ===========================================================================
+// 2. Material_InitDefault — sub_6E9CB0. Walks the {name, Material**} table with Material_RegisterHandle (single thread)
+// or sub_6E9B80 (multithread), per the dvar at 0x1F552FC. Com_Error if a material is missing.
 extern "C" void __cdecl Material_InitDefault()
 {
 	DefaultMaterialEntry* e = (DefaultMaterialEntry*)ADDR_defaultMaterialTable;
@@ -306,9 +255,7 @@ extern "C" void __cdecl Material_InitDefault()
 		{
 			// sub_6E9B80 takes (name, 0) per ASM (`push 0; push ecx; call eax`).
 			Engine::Material_Register_ST(e->name, 0);
-			// sub_6E9B80 returns the material in EAX too (same ABI).
-			// We can't capture EAX via the C++ typedef above (void return) —
-			// so drop to a call-through cast that returns void*.
+			// sub_6E9B80 returns the material in EAX: cast, the typedef above returns void.
 			typedef void* (__cdecl* MatRegPair_t)(const char*, int);
 			mat = ((MatRegPair_t)Engine::Material_Register_ST)(e->name, 0);
 		}
@@ -320,14 +267,7 @@ extern "C" void __cdecl Material_InitDefault()
 	}
 }
 
-// ===========================================================================
-// 3. R_Init  —  sub_6D6AD0  (0x6D6AD0)
-// ---------------------------------------------------------------------------
-// Top-level renderer init. Called from sub_644BE0+0x82.  Opens the banner,
-// sets a local "fullscreen" bool (vanilla hard-codes 1), initialises mode
-// lists, subsystem registers, creates window/device, loads default font,
-// tries to build the sun-sprite occlusion query.
-// ===========================================================================
+// 3. R_Init — sub_6D6AD0. Top-level renderer init, called from sub_644BE0+0x82.
 extern "C" void __cdecl R_Init()
 {
 	T4::engine::Com_Printf(8, "----- R_Init -----\n");
@@ -355,9 +295,7 @@ extern "C" void __cdecl R_Init()
 
 	Engine::R_InitRTPool();               // sub_70E8F0
 
-	// Try to create the sun-sprite occlusion query.  sub_70E340 returns a
-	// barrier/flush handle in EAX (preserved in ESI), then sub_72BFA0 runs.
-	// sub_70E340 — Sys_EnterRecursiveLock; eax (barrier handle) = esi in asm.
+	// Sun-sprite occlusion query. sub_70E340 (Sys_EnterRecursiveLock) returns the barrier handle (esi in asm).
 	void* gpuBarrier = T4::engine::Sys_EnterRecursiveLock();
 
 	int sunOK = Engine::R_CreateSunOcclusion(); // sub_72BFA0
@@ -374,16 +312,8 @@ extern "C" void __cdecl R_Init()
 		T4::engine::Sys_LeaveRecursiveLock();   // sub_70E3A0 (tail-call)
 }
 
-// ===========================================================================
-// 4. Com_PostInit_Video  (user: "CL_InitCGame")  —  sub_644BE0  (0x644BE0)
-// ---------------------------------------------------------------------------
-// Registers the "g_connectpaths" bool dvar twice (latched connection-state
-// pattern), calls R_Init, memcpy'es a 52-byte rect/float block from the
-// map-config pool into three viewport slots, registers the "white" and
-// "console" default materials + the console font, and finally tail-calls
-// sub_46FA40 (Com_InitSessionFinalize) after zero-initialising a 0x48-byte
-// block at dword_1FF5018.
-// ===========================================================================
+// 4. Com_PostInit_Video — sub_644BE0. Registers g_connectpaths twice (latched), calls R_Init, fills three viewport
+// slots, registers the default materials and the console font, then tail-calls sub_46FA40.
 extern "C" void __cdecl Com_PostInit_Video()
 {
 	// --- Phase 1: register "g_connectpaths" (first pass) -------------------
@@ -423,17 +353,8 @@ extern "C" void __cdecl Com_PostInit_Video()
 	//   13 dwords from dword_3BED828 → dword_4DA90B0 (rep movsd ecx=0Dh)
 	memcpy(G::g_4DA90B0_viewportSet, G::g_3BED828_mapRects, 13 * sizeof(DWORD));
 
-	// --- Phase 5: build 3 float viewports from map width/height ------------
-	//   var_4  = eax = g_3BED830 (mapW int)
-	//   var_8  = ecx = g_3BED834 (mapH int)
-	//   fild var_8; fst  var_C (mapH float)
-	//   fild var_4; fst  var_8 (mapW float)
-	//   then: for each of g_9573A8 / g_957318 / g_957360 push {var_24=0,
-	//         var_20=0, var_1C=mapW, var_18=mapH} and call sub_47A1C0(edi=slot)
-	//
-	// We can't exactly rebuild sub_47A1C0's __usercall without its body; we
-	// do the moral-equivalent reset: width/height into its first two floats,
-	// zero the rest.  (sub_47A1C0 is called 3× with the same stack.)
+	// --- Phase 5: three float viewports from the map width / height --------
+	// Not faithful: instead of sub_47A1C0 (usercall), width / height go to the first two floats and 0 to the rest.
 	*G::g_3BED85C_mapReady = 1;
 
 	struct ViewRect { float a, b, w, h; };
@@ -489,20 +410,8 @@ extern "C" void __cdecl Com_PostInit_Video()
 // Convenience alias — the user labelled this "CL_InitCGame".
 extern "C" void __cdecl CL_InitCGame() { Com_PostInit_Video(); }
 
-// ===========================================================================
-// 5. Com_Init_Inner  —  sub_59CEB0  (0x59CEB0)
-// ---------------------------------------------------------------------------
-// Called from sub_59D710 (SEH wrapper).  Very long: prints the build banner,
-// initialises every Common/Net/Sound/FS/SV/SL subsystem, spins the SMP and
-// database worker threads, registers the crash-reporting Cmd_AddCommand
-// handlers ("error", "crash", "freeze", "assert", "quit", "writeconfig",
-// "writedefaults"), runs the end-of-init timestamp print, and finally
-// tail-calls Com_StartTrace(6) to open the trace/event session.
-//
-// Reconstruction strategy:  mirror the ASM flow block-by-block, calling
-// engine sub_* via Engine::* typedefs.  We keep the vanilla control flow
-// including the dedicated-server branch.
-// ===========================================================================
+// 5. Com_Init_Inner — sub_59CEB0, called from sub_59D710. Build banner, subsystem init, worker threads, crash commands,
+// then Com_StartTrace(6). Same block order as vanilla, dedicated-server branch included.
 extern "C" void __cdecl Com_Init_Inner(void* cmdLineTail)
 {
 	// ---- Build banner (10h = channel "init" to Com_Printf) ----------------
@@ -622,10 +531,7 @@ extern "C" void __cdecl Com_Init_Inner(void* cmdLineTail)
 	// ---- Developer-only crash/quit/writeconfig cmds ----------------------
 	if ((*T4::engine::developer)->current.boolean)
 	{
-		// A series of vanilla Cmd_AddCommand calls — we funnel through the
-		// engine's Cmd_AddCommand equivalent when the sub_594DB0 check says
-		// "not yet registered".  The ASM inlines both branches; we can use
-		// the in-tree T4M helper instead.
+		// Vanilla inlines the "already registered" test (sub_594DB0); the T4M helper is used instead.
 		struct Reg { const char* name; xcommand_t func; };
 		Reg entries[] = {
 			{ "error",         (xcommand_t)0x0059B700 },
@@ -793,15 +699,8 @@ finish_banner:
 	T4::engine::Com_DvarDump(0, 6);                        // sub_59FE70 — tail call
 }
 
-// ===========================================================================
-// 6. Com_Init_TryBlock  —  sub_59D710  (0x59D710)
-// ---------------------------------------------------------------------------
-// __try/__except wrapper around Com_Init_Inner.  On exception: prints the
-// fatal "Error during initialization:\n%s\n" via Com_FormatMsg/Com_Fatal,
-// using the buffer at 0x1F95458.  On success: runs Sys_SyncDatabase,
-// Com_PostInit2 (sub_644E60) and Sys_WakeDatabase.
-// The SEH scope uses CRT _except_handler (sub_7E1894 at fs:[0x2C]).
-// ===========================================================================
+// 6. Com_Init_TryBlock — sub_59D710. SEH wrapper around Com_Init_Inner. On exception: "Error during initialization" with
+// the buffer at 0x1F95458. On success: Sys_SyncDatabase, Com_PostInit2 (sub_644E60), Sys_WakeDatabase.
 extern "C" void __cdecl Com_Init_TryBlock(void* cmdLineTail)
 {
 	__try
@@ -832,12 +731,6 @@ extern "C" void __cdecl Com_Init_TryBlock(void* cmdLineTail)
 		Engine::Com_Fatal(msg);
 	}
 }
-
-// ---------------------------------------------------------------------------
-// No PatchT4_Temp() init entry is exported.
-// These wrappers run the full vanilla init path — they invoke Com_Printf,
-// Com_Error, etc., which means they MUST NOT be called from Sys_RunInit.
-// ---------------------------------------------------------------------------
 
 // sub_5C7530  __usercall: eax=ctx, edx=cmd, [esp+4]=0, [esp+8]=0  → binding handle
 // Returns non-zero if cmd is currently bound to a key.
@@ -891,17 +784,8 @@ static void T4M_Key_SplitBindCmd(const char* inputCmd, char* cmdNameBuf, char* a
     ((fn_t)0x0044B860)(inputCmd, cmdNameBuf, argsBuf);
 }
 
-// ===========================================================================
-// 8. sub_44B8E0 — Key binding display string  (0x44B8E0)
-// @faithful  __usercall: eax=outBuf, ecx=ctx, [esp+4]=inputCmd
-//
-// Resolution order:
-//   1. Direct binding via sub_5C7530 → display string via sub_5BB830.
-//   2. Parse "cmd[:args]" via sub_44B860.
-//   3. "FAKE_INTRO_SECONDS" → T4M::Key_FormatIntroSeconds.
-//   4. "gocrouch" alias → try "togglecrouch" then "+movedown" bindings.
-//   5. Fallback → output "\"KEY_UNBOUND\"" via sub_5BB5E0 + sub_5F6D00.
-// ===========================================================================
+// 8. Key binding display string — sub_44B8E0. @faithful, usercall(outBuf@eax, ctx@ecx, inputCmd@stack)
+// Order: direct binding, "cmd[:args]", "FAKE_INTRO_SECONDS", gocrouch -> togglecrouch / +movedown, "KEY_UNBOUND".
 static void __cdecl T4_Key_GetBindStringForCmd(char* outBuf, void* ctx, const char* inputCmd)  // @faithful
 {
     char cmd_name[256];  // var_200
@@ -944,12 +828,7 @@ static void __cdecl T4_Key_GetBindStringForCmd(char* outBuf, void* ctx, const ch
     T4::engine::Com_sprintf(outBuf, 32, "\"%s\"", (DWORD)(uintptr_t)unboundStr);
 }
 
-// =====================================================================
-// PatchT4_Temp — installs experimental / temporary detours.
-//
-// Not called by default. To activate, add `PatchT4_Temp();` inside
-// PatchT4() (PatchT4.cpp) and uncomment the detour line(s) below.
-// =====================================================================
+// Not called by default: add PatchT4_Temp() to PatchT4() and uncomment the detours below.
 void PatchT4_Temp()
 {
 

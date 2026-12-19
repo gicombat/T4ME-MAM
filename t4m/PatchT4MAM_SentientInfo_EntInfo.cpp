@@ -2,12 +2,9 @@
 // T4M project
 //
 // Component: clientdll
-// Purpose: AI limit phase 8.2 - reconstructions detoured so that their accesses to
-//          actor_s::sentientInfo / vis_blockers go through T4M::Actor_SentientInfo /
-//          T4M::Actor_VisBlocker (side table, see PatchT4MAM_ActorSentientInfo.cpp).
-//          CoD4 actor.cpp Actor_EntInfo (g_entinfo debug drawing; reads sentientInfo for the enemy line color)
-//
-//          R&D analysis/actor_sentientinfo_sidetable.md
+// Purpose: Reconstructions that reach actor_s::sentientInfo / vis_blockers through the T4M accessors
+//          (PatchT4MAM_ActorSentientInfo.cpp), otherwise 1:1 with vanilla, inlined callees included.
+//          CoD4 actor.cpp Actor_EntInfo (g_entinfo debug drawing, enemy line color).
 //
 // Started: 2026-09-19
 // ==========================================================
@@ -77,9 +74,8 @@ namespace
 	}
 }
 
-// @modified — sub_4B6DD0 / CoD4 game/actor.cpp Actor_EntInfo. 1:1 with vanilla except sentientInfo/vis_blockers go through the T4M accessors.
-//   DETOURED — do not call directly.
-//   Plain cdecl (self, source), retn; reached only through entityHandlers[].entinfo (0x8DBD20).
+// @modified — sub_4B6DD0, CoD4 Actor_EntInfo. cdecl(self, source), only reached through entityHandlers[].entinfo
+// (0x8DBD20). DETOURED — do not call directly.
 void T4_Reconstructed::Actor_EntInfo(T4::engine::gentity_s* self, float* source)
 {
 	using namespace T4::engine;

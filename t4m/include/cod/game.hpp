@@ -112,14 +112,10 @@ namespace T4
 	}
 } // namespace T4
 
-// Makes qualified lookup `T4::X` also consider `T4::engine::X`, so the ~138 existing
-// `T4::Foo(...)` / `T4::table[type]` call sites keep working while the engine symbols
-// live in T4::engine (cod/*.hpp). Members declared directly in T4:: still win, no ambiguity.
+// Qualified lookup `T4::X` also considers `T4::engine::X` (~138 existing call sites).
 namespace T4 { using namespace engine; }
 
-// Pull in all vanilla types here (symbol<>/WEAK already defined above) so engine function
-// symbols with real signatures can live in cod/*.hpp. enums BEFORE structs (structs needs
-// the enums). T4.h includes this header first, so its later structs include is a no-op.
+// Engine symbols with real signatures live in cod/*.hpp. enums BEFORE structs (structs needs them).
 #include "enums.hpp"
 #include "structs.hpp"
 

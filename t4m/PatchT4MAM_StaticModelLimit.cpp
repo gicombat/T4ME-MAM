@@ -1,7 +1,6 @@
 // Static models lit per frame 3072 -> 7168 ("Too many visible static models - not drawing static model").
-// Every visible model owns a 4x4x4 cube of the $model_lighting volume: 256x256x4 -> 256x512x4, 4096 -> 8192 cubes, 1024 per client
-// view kept for dynamic models. 8192 is the ceiling of the 8-bit coordinates written in the static model cache.
-// RE: R&D analysis/static_model_lighting_limit_RE.md
+// Every visible model owns a 4x4x4 cube of the $model_lighting volume: 256x256x4 -> 256x512x4, 4096 -> 8192 cubes, 1024
+// per client view kept for dynamic models. 8192 is the ceiling of the 8-bit coordinates of the static model cache.
 #include "StdInc.h"
 #include "T4.h"
 #include "MemoryMgr.h"

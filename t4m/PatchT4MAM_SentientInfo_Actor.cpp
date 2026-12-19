@@ -2,13 +2,9 @@
 // T4M project
 //
 // Component: clientdll
-// Purpose: AI limit phase 8.2 - reconstructions detoured so that their accesses to
-//          actor_s::sentientInfo / vis_blockers go through T4M::Actor_SentientInfo /
-//          T4M::Actor_VisBlocker (side table, see PatchT4MAM_ActorSentientInfo.cpp).
-//          CoD4 actor.cpp / actor_cover.cpp: SentientInfo_Copy, Actor_DissociateSentient, Actor_Pain,
-//          Actor_InFixedNodeExposedCombat, Actor_UpdateGoalPos, Actor_Cover_CheckWithEnemy
-//
-//          R&D analysis/actor_sentientinfo_sidetable.md
+// Purpose: Reconstructions that reach actor_s::sentientInfo / vis_blockers through the T4M accessors
+//          (PatchT4MAM_ActorSentientInfo.cpp), otherwise 1:1 with vanilla, inlined callees included.
+//          CoD4 actor.cpp / actor_cover.cpp.
 //
 // Started: 2026-09-19
 // ==========================================================
@@ -85,9 +81,8 @@ static_assert(offsetof(T4::engine::threat_bias_t, threatTable) == 0x20, "threat_
 static_assert(sizeof(T4::engine::ai_funcs_t) == 0x1C, "ai_funcs_t");
 static_assert(offsetof(T4::engine::ai_funcs_t, pfnPain) == 0x18, "ai_funcs_t::pfnPain");
 
-// Naked-wrapper helpers (used between __asm blocks, never inside one): the vanilla entries below leave every XMM register they do not
-// use intact and LTCG callers rely on it (sub_4BB8F0 / sub_4BBB50 keep xmm5-7 live across
-// Actor_UpdateGoalPos). The C++ side may use any XMM register, so wrappers keep all eight.
+// Naked-wrapper helpers, used between __asm blocks, never inside one. LTCG callers keep XMM registers live across these
+// calls (sub_4BB8F0 / sub_4BBB50), so the wrappers save all eight.
 #define T4M_SAVE_XMM                                          \
 	__asm sub    esp, 80h                                     \
 	__asm movdqu [esp+00h], xmm0                              \
@@ -139,12 +134,7 @@ namespace
 	}
 }
 
-// ==========================================================
-// sub_4B4650 — SentientInfo_Copy
-// ==========================================================
-
-// @modified — sub_4B4650 / CoD4 game/actor.cpp SentientInfo_Copy. 1:1 with vanilla except sentientInfo/vis_blockers go through the T4M accessors.
-//   DETOURED — do not call directly.
+// @modified — sub_4B4650, CoD4 SentientInfo_Copy. DETOURED — do not call directly.
 void T4_Reconstructed::SentientInfo_Copy(actor_s* pTo, const actor_s* pFrom, int index)
 {
 	if (!(pFrom->talkToSpecies & (1 << pTo->species)))
@@ -207,14 +197,7 @@ __declspec(naked) void T4M::SentientInfo_Copy_Wrapper()
 	}
 }
 
-// ==========================================================
-// sub_4B56F0 — Actor_DissociateSentient
-// ==========================================================
-
-// @modified — sub_4B56F0 / CoD4 game/actor.cpp Actor_DissociateSentient. 1:1 with vanilla except sentientInfo/vis_blockers go through the T4M accessors.
-//   Sentient_SetEnemy(self->sentient, NULL, 1) is inlined, as in vanilla. The CoD4 eOtherTeam
-//   argument does not exist in WaW.
-//   DETOURED — do not call directly.
+// @modified — sub_4B56F0, CoD4 Actor_DissociateSentient (no eOtherTeam argument in WaW). DETOURED — do not call directly.
 void T4_Reconstructed::Actor_DissociateSentient(actor_s* self, sentient_s* other)
 {
 	memset(T4M::Actor_SentientInfo(self, SentientIndex(other)), 0, sizeof(sentient_info_t));
@@ -302,14 +285,8 @@ __declspec(naked) void T4M::Actor_DissociateSentient_Wrapper()
 	}
 }
 
-// ==========================================================
-// sub_4B6870 — Actor_Pain
-// ==========================================================
-
-// @modified — sub_4B6870 / CoD4 game/actor.cpp Actor_Pain. 1:1 with vanilla except sentientInfo/vis_blockers go through the T4M accessors.
-//   Plain cdecl, reached through the entity handler table (.data 0x8DBD18) — no wrapper.
-//   vectoyaw, G_GetHitLocationString, Scr_SetString and Actor_WasAttackedBy are inlined, as in vanilla.
-//   DETOURED — do not call directly.
+// @modified — sub_4B6870, CoD4 Actor_Pain. cdecl, reached through the entity handler table (.data 0x8DBD18): no wrapper.
+// DETOURED — do not call directly.
 void T4_Reconstructed::Actor_Pain(gentity_s* self, gentity_s* pAttacker, int iDamage, const float* vPoint,
                                   int iMod, const float* vDir, int hitLoc, int weaponIdx)
 {
@@ -373,13 +350,7 @@ void T4_Reconstructed::Actor_Pain(gentity_s* self, gentity_s* pAttacker, int iDa
 	}
 }
 
-// ==========================================================
-// sub_4BB7F0 — Actor_InFixedNodeExposedCombat
-// ==========================================================
-
-// @modified — sub_4BB7F0 / CoD4 game/actor.cpp Actor_InFixedNodeExposedCombat. 1:1 with vanilla except sentientInfo/vis_blockers go through the T4M accessors.
-//   Actor_GetTargetEntity and Actor_PointNearPoint are inlined, as in vanilla.
-//   DETOURED — do not call directly.
+// @modified — sub_4BB7F0, CoD4 Actor_InFixedNodeExposedCombat. DETOURED — do not call directly.
 bool T4_Reconstructed::Actor_InFixedNodeExposedCombat(actor_s* self)
 {
 	const unsigned short targetNum = self->sentient->targetEnt.number;
@@ -439,15 +410,8 @@ __declspec(naked) void T4M::Actor_InFixedNodeExposedCombat_Wrapper()
 	}
 }
 
-// ==========================================================
-// sub_4BE5D0 — Actor_UpdateGoalPos
-// ==========================================================
-
-// @modified — sub_4BE5D0 / CoD4 game/actor.cpp Actor_UpdateGoalPos. 1:1 with vanilla except sentientInfo/vis_blockers go through the T4M accessors.
-//   Actor_GetTargetSentient, Sentient_EnemyTeam, Actor_SetGoalRadius/Height and the last
-//   Actor_CheckOverridePos are inlined, as in vanilla. WaW also copies scriptGoal.ang and
-//   sets codeGoal.node on the friendly-chain path.
-//   DETOURED — do not call directly.
+// @modified — sub_4BE5D0, CoD4 Actor_UpdateGoalPos. WaW also copies scriptGoal.ang and sets codeGoal.node on the
+// friendly-chain path. DETOURED — do not call directly.
 void T4_Reconstructed::Actor_UpdateGoalPos(actor_s* self)
 {
 	float prevGoalPos[3];
@@ -595,14 +559,8 @@ __declspec(naked) void T4M::Actor_UpdateGoalPos_Wrapper()
 	}
 }
 
-// ==========================================================
-// sub_4C4170 — Actor_Cover_CheckWithEnemy
-// ==========================================================
-
-// @modified — sub_4C4170 / CoD4 game/actor_cover.cpp Actor_Cover_CheckWithEnemy. 1:1 with vanilla except sentientInfo/vis_blockers go through the T4M accessors.
-//   Actor_GetTargetEntity/Sentient, Actor_CanSeeEntity and Actor_CheckIgnore are inlined, as in
-//   vanilla. WaW keeps a single pathnodeRange_t and reads the grenade position at gentity_s + 0x258.
-//   DETOURED — do not call directly.
+// @modified — sub_4C4170, CoD4 Actor_Cover_CheckWithEnemy. WaW keeps a single pathnodeRange_t and reads the grenade
+// position at gentity_s + 0x258. DETOURED — do not call directly.
 bool T4_Reconstructed::Actor_Cover_CheckWithEnemy(actor_s* self, const pathnode_t* node, bool checkEnemyRange)
 {
 	pathnodeRange_t range;

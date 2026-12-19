@@ -17,9 +17,7 @@ vec4_t whiteColor = { 8.0f, 8.0f, 8.0f, 1.0f };
 
 using T4::engine::logfile;  // symbol<dvar_t*> (dvars.hpp), vanilla 0x01F552BC — variant-aware
 
-// Force `logfile` dvar to async-write mode. Engine registers it with default 0
-// (no archive flag), so console.log is never written unless we flip it. Called
-// from Cmd_Init_T4 — runs after Cvar_Init so *logfile is valid.
+// Forces the `logfile` dvar to async write (default 0 = no console.log). Called from Cmd_Init_T4, after Cvar_Init.
 static void ForceLogfileEnabled()
 {
 	if (!logfile || !*logfile) 
@@ -286,10 +284,7 @@ void Cmd_Init_T4()
 	T4M::Cmd_AddCommand("switch_modes", SwitchModes);
 	//Cmd_AddCommand("load_t4m", LoadConfig);
 	T4M::Cmd_AddCommand("resetviewport", CL_ResetViewport);
-	// Memory / relocation diagnostics — see PatchT4MemoryLimits.cpp
-	// TODO: gate these three behind a debug mode (form still to be decided:
-	// vanilla `developer` dvar, a dedicated t4m_debug dvar, or #ifdef _DEBUG).
-	// Left ungated for now so they can be run against a Release build.
+	// Memory / relocation diagnostics (PatchT4MemoryLimits.cpp). TODO: gate them behind a debug mode.
 	T4M::Cmd_AddCommand("verifyrelocs", T4M::VerifyRelocations);
 	T4M::Cmd_AddCommand("validateassetpool", T4M::ValidateAssetEntryPool);
 	T4M::Cmd_AddCommand("listassetcaps", T4M::ListAssetCaps);
@@ -386,9 +381,8 @@ void PatchT4_Console()
 	friendlyNameHealthColorAll = T4::dvar::Dvar_RegisterBool(0, "friendlyNameHealthColorAll", T4::dvar::DVAR_FLAG_ARCHIVE, "Color every displayed friendly name by the target's health.");
 	friendlyNameHealthColorPow = T4::dvar::Dvar_RegisterFloat("friendlyNameHealthColorPow", 1.0f, 0.1f, 8.0f, T4::dvar::DVAR_FLAG_ARCHIVE, "Curve applied to the health->color ramp (>1 keeps the healthy color longer).");
 	friendlyNameHealthColorRedAt = T4::dvar::Dvar_RegisterFloat("friendlyNameHealthColorRedAt", 0.20f, 0.0f, 0.9f, T4::dvar::DVAR_FLAG_ARCHIVE, "Health fraction at which the last ramp stop is fully reached; below it the color stays pinned there.");
-	// Ramp stops below the 100% one, which is friendlyNameFontColor itself. The
-	// 75/50/25/0 names are ramp quarters, not health percentages: they land at
-	// 80/60/40/20% health with the default friendlyNameHealthColorRedAt of 0.20.
+	// Ramp stops below 100% (friendlyNameFontColor). The names are ramp quarters, not health percentages: 80 / 60 / 40 /
+	// 20% with the default friendlyNameHealthColorRedAt of 0.20.
 	friendlyNameHealthColor75 = T4::dvar::Dvar_RegisterVec4("friendlyNameHealthColor75", 0.95f, 1.00f, 0.78f, 0.70f, T4::dvar::DVAR_FLAG_ARCHIVE, "Friendly name color at the first ramp quarter.");
 	friendlyNameHealthColor50 = T4::dvar::Dvar_RegisterVec4("friendlyNameHealthColor50", 1.00f, 1.00f, 0.55f, 0.70f, T4::dvar::DVAR_FLAG_ARCHIVE, "Friendly name color at the ramp midpoint.");
 	friendlyNameHealthColor25 = T4::dvar::Dvar_RegisterVec4("friendlyNameHealthColor25", 1.00f, 0.80f, 0.45f, 0.70f, T4::dvar::DVAR_FLAG_ARCHIVE, "Friendly name color at the third ramp quarter.");

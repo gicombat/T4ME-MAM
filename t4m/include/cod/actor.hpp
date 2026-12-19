@@ -1,14 +1,7 @@
 #pragma once
 
-// Actor / Sentient subsystem (SP only). CoD4 reference: src/game/actor.cpp,
-// src/game/sentient.cpp, src/game/enthandle.cpp, src/game/actor_event_listeners.cpp.
-//
-// Bucketing: Actor_* / Sentient_* / G_* are game-module gameplay code -> T4::game.
-// Data globals -> T4::engine, matching globals.hpp.
-//
-// Vanilla caps, for reference (see R&D analysis/actor_sentient_RE.md):
-//   MAX_ACTORS = 32, MAX_SENTIENTS = 36 (32 actors + 4 SP clients)
-//   sizeof(actor_s) = 0x31B8, sizeof(sentient_s) = 0x88
+// Actor / Sentient subsystem (SP only). CoD4: src/game/actor.cpp, sentient.cpp, enthandle.cpp, actor_event_listeners.cpp.
+// Vanilla: MAX_ACTORS 32, MAX_SENTIENTS 36 (32 actors + 4 SP clients), sizeof(actor_s) 0x31B8, sizeof(sentient_s) 0x88.
 
 namespace T4
 {
@@ -31,13 +24,9 @@ namespace T4
 			}
 		}
 
-		// WaW sub_4D7970 — usercall(obj@eax) -> void ; leaf, no stack args, no ambient
-		// registers. Constructs the sub-object embedded at actor_s + 0xD94, writing a
-		// dispatch pointer at +0x10C plus float constants. The exe's CRT static
-		// initializer (0x7E8A52) runs it over the 32 vanilla slots long before
-		// Sys_RunInit, so a grown pool has to build its extra slots itself to match what
-		// vanilla's never-allocated slots hold (Actor_Alloc memsets the whole actor_s, so
-		// live actors carry it zeroed regardless). Writes constants only: idempotent.
+		// WaW sub_4D7970 — usercall(obj@eax) -> void. Constructs the sub-object at actor_s + 0xD94 (dispatch pointer at
+		// +0x10C, float constants). The exe's CRT init (0x7E8A52) only does it for the 32 vanilla slots: a grown pool builds
+		// its extra slots itself. Idempotent.
 		inline void Actor_ConstructSubObj_D94(void* subObj)
 		{
 			static void* fn = reinterpret_cast<void*>(T4M::GetAddress("Actor_ConstructSubObj_D94"));
@@ -66,7 +55,7 @@ namespace T4
 			}
 		}
 
-		// --- AI limit phase 8.2 (sentientInfo readers/writers: vanilla callees) ------------------------------
+		// --- AI limit (sentientInfo readers/writers: vanilla callees) ------------------------------
 		// WaW sub_4E1670 — usercall(self@esi, pSuppressor@edi) ; retn, no stack args.
 		inline void Actor_DissociateSuppressor(engine::actor_s* self, engine::sentient_s* pSuppressor)
 		{
@@ -1107,21 +1096,15 @@ namespace T4
 		WEAK symbol<int> g_aiLimit{ "g_aiLimit" };
 
 		// --- tables sized by MAX_ACTORS / MAX_SENTIENTS ---------------------------
-		// g_scr_data.actorXAnimTrees[MAX_ACTORS] — indexed by actor index
-		// (CoD4 G_GetActorAnimTree), so it must grow with the pool.
+		// g_scr_data.actorXAnimTrees[MAX_ACTORS], by actor index (CoD4 G_GetActorAnimTree).
 		WEAK symbol<XAnimTree_s*> g_scr_actorXAnimTrees{ "g_scr_actorXAnimTrees" };
 
 		// EntHandleList g_sentientsHandleList[MAX_SENTIENTS] — indexed by sentient
 		// index (CoD4 SentientHandleDissociate), grows with the sentient pool.
 		WEAK symbol<unsigned short> g_sentientsHandleList{ "g_sentientsHandleList" };
 
-		// AIEventListener g_AIEVlisteners[MAX_ACTORS] + its count. Count-bounded, not
-		// index-addressed: overflowing it only raises "Max listeners exceeded", it
-		// cannot corrupt memory. Grown and relocated all the same - the ceiling is on
-		// listening entities, and it does not get any higher just because the actor
-		// pool did. The savegame archives only the used prefix (count * 8 bytes), so
-		// growing it needs no savegame patch. Note the [MAX_ACTORS] above is our own
-		// sizing: CoD4 declares it g_AIEVlisteners[32] against a separate constant.
+		// AIEventListener g_AIEVlisteners[] + its count. Count-bounded: overflowing only raises "Max listeners exceeded".
+		// The savegame archives the used prefix only (count * 8 bytes).
 		WEAK symbol<AIEventListener> g_AIEVlisteners{ "g_AIEVlisteners" };
 		WEAK symbol<int>             g_listenerCount{ "g_listenerCount" };
 
@@ -1161,7 +1144,7 @@ namespace T4
 		WEAK symbol<void __cdecl()>         ReadActor_staticDtor{ "ReadActor_staticDtor" };
 		WEAK symbol<int __cdecl(void (__cdecl*)())> crt_atexit{ "crt_atexit" };
 
-		// --- AI limit phase 8.2 (data) ------------------------------
+		// --- AI limit (data) ------------------------------
 		// AIFuncTable[AISpecies] -> ai_funcs_t[ai_state_t] (7 pointers per state).
 		WEAK symbol<const ai_funcs_t*>  AIFuncTable{ "AIFuncTable" };
 

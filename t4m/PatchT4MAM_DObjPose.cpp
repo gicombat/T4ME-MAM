@@ -2,10 +2,8 @@
 // T4M project
 //
 // Component: clientdll
-// Purpose: Client pose of a DObj (CG_DObjCalcPose / CG_DObjCalcBone), reconstructed so that
-//          T4M passes run under the DObj lock around DObjCalcSkel: left-hand IK of actors
-//          between two DObjCalcSkel calls, then the weapon sling.
-//          Plans: plans/plan_ai_left_hand_ik.md, plans/plan_weapon_sling_physics.md
+// Purpose: Client pose of a DObj (CG_DObjCalcPose / CG_DObjCalcBone), reconstructed so that T4M passes
+//          run under the DObj lock around DObjCalcSkel: left-hand IK of actors, then the weapon sling.
 // ==========================================================
 
 #include "StdInc.h"

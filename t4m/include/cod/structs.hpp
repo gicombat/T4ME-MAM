@@ -1470,9 +1470,7 @@ namespace T4
 			int attachedEntNum; //OFS: 0x60 SIZE: 0x4
 			int attachedTagIndex; //OFS: 0x64 SIZE: 0x4
 			int animScriptedAnim; //OFS: 0x68 SIZE: 0x4
-			// 0x6C..0x74 corrected 2026-08-21 against the WaW actorState netfield table
-			// (0x8368C0, 29 entries): WaW has animScriptedAnimTime where CoD4 has nothing,
-			// which shifts the last two fields. No call site used them.
+			// 0x6C..0x74 from the WaW actorState netfield table (0x8368C0, 29 entries): CoD4 has no animScriptedAnimTime.
 			int animScriptedAnimTime; //OFS: 0x6C SIZE: 0x4
 			int hudwarningType; //OFS: 0x70 SIZE: 0x4
 			int lookAtEntNum; //OFS: 0x74 SIZE: 0x4
@@ -13860,11 +13858,7 @@ namespace T4
 			unsigned int pad7C;                // +0x7C cleared by unzReOpen
 		}; // size == 0x80
 
-		// NOTE: the memory-subsystem structs (hunkUsed_t, HunkUser, PhysicalMemory,
-		// PhysicalMemoryPrim, PhysicalMemoryAllocation) already live earlier in this
-		// file — reused, not redefined. See plans/plan_memory_full_detour.md.
-		// hunkHeader_t (temp-low block prefix, WaW magic 0x89537892) is the only one
-		// missing; it is added in mem.hpp's reconstruction phase if needed.
+		// hunkHeader_t (temp-low block prefix, WaW magic 0x89537892) is not declared.
 
 		// r_model_lighting.cpp
 		struct GfxModelLightingPatch

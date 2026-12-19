@@ -1,7 +1,6 @@
-// MAX_PRECACHE_ENTRIES 1024 -> 4096. ScriptCompile (sub_688E70) reserves one PrecacheEntry per #include and per
-// file::func occurrence, summed over every file of the recursive compile; Scr_LoadScript (sub_689C60) allocas the
-// table on a 128 KB thread stack. A coop client recompiles the server GSC from CG_Init (sub_663C00) in another
-// order than the host: Historical, host 892 / client 1037 (R&D memory/gsc-max-precache-entries-coop-client.md).
+// MAX_PRECACHE_ENTRIES 1024 -> 4096. ScriptCompile (sub_688E70) reserves one PrecacheEntry per #include and file::func
+// occurrence, summed over the recursive compile; Scr_LoadScript (sub_689C60) allocas the table on a 128 KB thread stack.
+// A coop client recompiles the server GSC in another order than the host (Historical: host 892, client 1037).
 #include "StdInc.h"
 #include "T4.h"
 #include "MemoryMgr.h"

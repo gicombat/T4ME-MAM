@@ -4,7 +4,6 @@
 // Component: clientdll
 // Purpose: Wristwatch of the player's view model: bones j_watch_hour / j_watch_minute /
 //          j_watch_second turned about their X axis after DObjCalcSkel.
-//          Plan: plans/plan_viewmodel_watch.md
 // ==========================================================
 
 #include "StdInc.h"

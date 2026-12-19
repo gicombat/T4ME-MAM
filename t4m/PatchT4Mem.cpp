@@ -2,19 +2,9 @@
 // T4M project
 //
 // Component: clientdll
-// Purpose: Full detour of the WaW memory subsystem — flat hunk, HunkUser, PMem.
-//          Phase 1: faithful reconstruction of the flat-hunk allocators, detoured
-//          at their vanilla VAs, operating on the SHARED vanilla globals in place.
-//
-// Plan : "Claude R&D/T4M CoD WaW/plans/plan_memory_full_detour.md"
-// RE   : "Claude R&D/T4M CoD WaW/analysis/memory_subsystem_RE.md"
-//
-// The flat hunk is 1:1 with CoD4 (universal/com_memory.cpp). These are ports of
-// that source, adapted to the WaW globals (via cod/mem.hpp symbols) and the exact
-// WaW commit/decommit flags observed at 0x5E4220 / 0x5E4300 / 0x5E4350 / 0x5E4450 /
-// 0x5E4580. Behaviour is meant to be byte-for-byte equivalent to vanilla (@faithful);
-// the resize + validation land in Phase 4, gated by dvars, so this phase is a pure
-// A/B fidelity test.
+// Purpose: C++ reconstruction of the WaW memory subsystem (flat hunk, HunkUser, PMem), detoured at the
+//          vanilla VAs and working on the shared vanilla globals. The flat hunk is CoD4's
+//          universal/com_memory.cpp with WaW's commit / decommit flags.
 // ==========================================================
 
 #include "StdInc.h"
@@ -30,9 +20,7 @@ using namespace T4::engine;
 
 namespace
 {
-	// WaW commits reserved pages with MEM_COMMIT, plus MEM_TOP_DOWN for small
-	// spans (<= 0x20000). TOP_DOWN is ignored when committing already-reserved
-	// pages, but we replicate the exact flag the vanilla code computes.
+	// Vanilla commit flag: MEM_TOP_DOWN added for spans <= 0x20000 (ignored on already-reserved pages).
 	inline void HunkCommit(void* base, unsigned int size)
 	{
 		DWORD fl = MEM_COMMIT | (size <= 0x20000 ? MEM_TOP_DOWN : 0);
@@ -51,9 +39,7 @@ namespace
 	// Vanilla file string passed to Sys_OutOfMemError from the PMem allocator.
 	const char* const kPMemFile = "C:\\cod5\\cod\\codsrc\\src\\universal\\physicalmemory.cpp";
 
-	// PMem region size — sole authority since the Hunk_InitMemory detour; the old
-	// g_mem_5F5492/5F54D1/5F54DB immediate patches are dead code. Vanilla = 0x12C00000
-	// (300 MB) is too small for big custom maps (Sys_OutOfMemError physicalmemory.cpp:966).
+	// PMem region size. Vanilla 0x12C00000 (300 MB) is too small for big custom maps (Sys_OutOfMemError).
 	const unsigned int kPMemSize = 0x40000000; // 1 GB, as the former immediate patch
 
 	// Compiled GSC of one script instance. Vanilla = 1 MB, fixed: "Hunk_UserAlloc: out of memory".
@@ -166,16 +152,11 @@ namespace T4_Reconstructed
 			HunkDecommit((void*)beginBuf, endBuf - beginBuf);
 	}
 
-	// ── PMem — physical-memory stack for zone data (Phase 3) ────────────────────
-	// The FREE path is already owned by T4M (T4M::DB_FreeXZoneMemory in
-	// PatchT4Load.cpp, called from the reconstructed DB_UnloadAllZones, with the
-	// strict-LIFO "free does not match allocation" guard). Here we take the ALLOC
-	// path to match. prim[0] = LOW (grows up), prim[1] = HIGH (grows down); each
-	// alloc checks against the opposite cursor and hits Sys_OutOfMemError on cross.
+	// ── PMem — physical-memory stack for zone data ──────────────────────────────
+	// prim[0] = LOW (grows up), prim[1] = HIGH (grows down); Sys_OutOfMemError when they cross. The free path is
+	// T4M::DB_FreeXZoneMemory (PatchT4Load.cpp).
 	//
-	// WaW sub_5F5480 (Hunk_InitMemory) — cdecl(). One-shot lazy init of the PMem
-	// region. The size is now a C++ constant (kPMemSize) instead of the .text
-	// immediate — this is where we grow the zone budget natively.
+	// WaW sub_5F5480 (Hunk_InitMemory) — cdecl(). One-shot lazy init of the region, sized by kPMemSize.
 	extern "C" void __cdecl PMem_Init()
 	{
 		if (*g_pmemInited)
@@ -230,10 +211,8 @@ namespace T4_Reconstructed
 
 namespace T4M
 {
-	// @modified - sub_5E47B0 (Hunk_UserAlloc). HunkUser::locked (+0x14) is the committed end.
-	// Vanilla commits only when the new pos passes it, so a 0-byte alloc landing exactly on a
-	// page boundary returns an uncommitted address, and sub_693830 faults writing its '\0'
-	// there. Commit on >= instead (while still inside the reservation).
+	// @modified — sub_5E47B0 Hunk_UserAlloc. Commits on >= instead of >: a 0-byte alloc landing on a page boundary returned
+	// an uncommitted address, and sub_693830 faults writing its '\0' there. HunkUser::locked (+0x14) = committed end.
 	void* __cdecl Hunk_UserAlloc(HunkUser* user, int size, int alignment)
 	{
 		const int alignMask = alignment - 1;
@@ -303,9 +282,7 @@ __declspec(naked) void W_Hunk_FreeTempMemory()
 	}
 }
 
-// @wrapper — usercall(alignment@eax, size@edi, allocType@stack) -> cdecl.
-// Detoured over sub_5F5590. Vanilla returns with a plain ret, so the stack arg is
-// caller-cleaned; we only balance our own three pushes.
+// @wrapper — sub_5F5590, usercall(alignment@eax, size@edi, allocType@stack) -> cdecl; caller cleans.
 __declspec(naked) void W_PMem_Alloc()
 {
 	__asm
@@ -322,9 +299,7 @@ __declspec(naked) void W_PMem_Alloc()
 
 void PatchT4_Mem()
 {
-	// Phase 1 — flat-hunk TEMP family (faithful). USE_JUMP: each reconstruction
-	// owns the whole function; nothing returns into vanilla. usercall entries go
-	// through a naked wrapper that spills the register-borne arg onto the stack.
+	// Flat-hunk temp family. USE_JUMP: nothing returns into vanilla.
 	Detours::X86::DetourFunction(T4M::GetAddress("Hunk_AllocateTempMemoryHigh"),
 		(uintptr_t)&W_Hunk_AllocateTempMemoryHigh, Detours::X86Option::USE_JUMP);
 	Detours::X86::DetourFunction(T4M::GetAddress("Hunk_ClearTempMemoryHigh"),
@@ -334,8 +309,7 @@ void PatchT4_Mem()
 	Detours::X86::DetourFunction(T4M::GetAddress("Hunk_FreeTempMemory"),
 		(uintptr_t)&W_Hunk_FreeTempMemory, Detours::X86Option::USE_JUMP);
 
-	// Phase 3 — PMem zone allocator. (The free path is already owned in
-	// PatchT4Load.cpp; this takes the alloc + init paths to match.)
+	// PMem init + alloc. The free path is in PatchT4Load.cpp.
 	Detours::X86::DetourFunction(T4M::GetAddress("Hunk_InitMemory"),
 		(uintptr_t)&T4_Reconstructed::PMem_Init, Detours::X86Option::USE_JUMP);
 	Detours::X86::DetourFunction(T4M::GetAddress("Hunk_UserAlloc"),

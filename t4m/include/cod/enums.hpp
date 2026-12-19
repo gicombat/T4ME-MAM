@@ -3968,21 +3968,21 @@ namespace T4
 		// NOTE: ZONE_CODE_POST_GFX (0x04) and ZONE_RESERVED_400 (0x400) are "permanent" flags
 		enum XZoneFlags : int
 		{
-			ZONE_BASE = 0x001,   // (base/inconnu)
+			ZONE_BASE = 0x001,   // (base/unknown)
 			ZONE_LOCALIZED = 0x002,   // localized_* (ex: localized_ber1)
-			ZONE_CODE_POST_GFX = 0x004,   // code_post_gfx  [PERMANENT — jamais déchargé]
+			ZONE_CODE_POST_GFX = 0x004,   // code_post_gfx  [PERMANENT — never unloaded]
 			ZONE_LOC_COMMON = 0x008,   // localized_common
-			ZONE_UI = 0x010,   // ui / nom de map brut / _patch (usage multiple)
+			ZONE_UI = 0x010,   // ui / bare map name / _patch (several uses)
 			ZONE_MAP_LOAD = 0x020,   // <map>_load.ff
-			ZONE_POST_LOAD = 0x040,   // assets post-load (chargés après la map)
-			ZONE_RESERVED_80 = 0x080,   // (réservé)
+			ZONE_POST_LOAD = 0x040,   // post-load assets (loaded after the map)
+			ZONE_RESERVED_80 = 0x080,   // (reserved)
 			ZONE_MAP_PATCH = 0x100,   // <map>_patch.ff
 			ZONE_COMMON = 0x200,   // common.ff
-			ZONE_RESERVED_400 = 0x400,   // [PERMANENT — jamais déchargé]
+			ZONE_RESERVED_400 = 0x400,   // [PERMANENT — never unloaded]
 			ZONE_MOD = 0x800,   // mod.ff + localized_mod
 			// ── Extension T4M ─────────────────────────────────────────────────
-			ZONE_T4M_PATCH_EX = 0x1000,  // T4M — type générique 1
-			ZONE_T4M_MAP_LOCA = 0x2000,  // T4M — nouveau type 2
+			ZONE_T4M_PATCH_EX = 0x1000,  // T4M — generic type 1
+			ZONE_T4M_MAP_LOCA = 0x2000,  // T4M — new type 2
 			// Phase 3 handled by the T4M hook (manual DB_RemoveZoneEntry)
 			// Phase 1 works natively (AND without bit restriction)
 		};
@@ -3995,21 +3995,17 @@ namespace T4
 		//   0x172 = ZONE_MAP_PATCH | ZONE_POST_LOAD | ZONE_MAP_LOAD | ZONE_UI | ZONE_LOCALIZED
 		//   0x3000 = ZONE_T4M_ALL  0x1000 | 0x2000
 
-		// (MovieToPlayScriptOp — opcodes video/cin_levels.txt — déjà défini plus haut dans ce fichier.)
-
-		// playbackFlags des cinématiques (sub_6EBA90 R_Cinematic_StartPlayback,
-		// sub_6EB5C0 R_Cinematic_BinkOpen, sub_6EB3B0 R_Cinematic_BinkOpenPath).
-		// Pas d'enum nommé en CoD4 — bits décodés depuis les commandes WaW
-		// (cinematicingame*) + la logique BinkOpenPath. ✅=confirmé, ~=inféré.
+		// Cinematic playbackFlags (sub_6EBA90, sub_6EB5C0, sub_6EB3B0). No named enum in CoD4: bits decoded from the
+		// cinematicingame* commands and BinkOpenPath. ✅ = confirmed, ~ = inferred.
 		enum CinematicPlaybackFlags : unsigned int
 		{
-			CINEMATIC_PLAYBACK_SYNC          = 0x01, // ✅ cinematicingamesync, loadscreen (saute le handshake thread)
+			CINEMATIC_PLAYBACK_SYNC          = 0x01, // ✅ cinematicingamesync, loadscreen (skips the thread handshake)
 			CINEMATIC_PLAYBACK_LOOP          = 0x02, // ✅ cinematicingameloop*
-			CINEMATIC_PLAYBACK_UNK_0x04      = 0x04, // ~ toujours apparié à SYNC (sync=5, loadscreen=5)
-			CINEMATIC_PLAYBACK_FROM_MEMORY   = 0x08, // ✅ resident / fromfastfile (chemin mémoire de BinkOpenPath)
-			CINEMATIC_PLAYBACK_RESIDENT      = 0x10, // ~ resident & fromfastfile (hunk persistant)
-			CINEMATIC_PLAYBACK_FROM_FASTFILE = 0x20, // ✅ rawfile .ff (impose FROM_MEMORY)
-			CINEMATIC_PLAYBACK_UI            = 0x40, // ~ commandes console cinematic/uicinematic (non-ingame)
+			CINEMATIC_PLAYBACK_UNK_0x04      = 0x04, // ~ always paired with SYNC (sync=5, loadscreen=5)
+			CINEMATIC_PLAYBACK_FROM_MEMORY   = 0x08, // ✅ resident / fromfastfile (memory path of BinkOpenPath)
+			CINEMATIC_PLAYBACK_RESIDENT      = 0x10, // ~ resident & fromfastfile (persistent hunk)
+			CINEMATIC_PLAYBACK_FROM_FASTFILE = 0x20, // ✅ .ff rawfile (requires FROM_MEMORY)
+			CINEMATIC_PLAYBACK_UI            = 0x40, // ~ cinematic/uicinematic console commands (not ingame)
 			CINEMATIC_PLAYBACK_UNK_0x80      = 0x80, // ~ console 'cinematic <f> 3'
 		};
 	}

@@ -2,29 +2,14 @@
 // T4M project
 //
 // Component: clientdll
-// Purpose: Friendly-name overlay. Reconstruction of
-//          G_UpdateFriendlyOverlay (sub_561D30) + health-based
-//          coloring of the displayed name + cg_drawHUD gate on
-//          CG_DrawFriendOverlay.
+// Purpose: Friendly-name overlay: G_UpdateFriendlyOverlay (sub_561D30) reconstructed, health-based color
+//          of the name, cg_drawHUD gate on CG_DrawFriendOverlay.
 //
-// RE   : "Claude R&D/T4M CoD WaW/analysis/friendly_name_overlay_RE.md"
-// Plan : "Claude R&D/T4M CoD WaW/plans/plan_friendly_name_health_color.md"
+// The server writes CS[2*clientNum + 0x10D] (name) and +0x10E (weapon / subtitle); CG_DrawFriendOverlay (0x437F40)
+// draws them in friendlyNameFontColor: the coloring writes that dvar's vector.
 //
-// Server side writes CS[2*clientNum + 0x10D] (name) and +0x10E (weapon /
-// subtitle); CG_DrawFriendOverlay (0x437F40) renders them with the color held
-// in friendlyNameFontColor. Coloring writes that dvar's vector, so no
-// client-side code is touched.
-//
-// The ramp has five stops — 100% is friendlyNameFontColor itself (snapshotted,
-// so full health is bit-identical to vanilla), then friendlyNameHealthColor75 /
-// 50 / 25 / 0, registered as DVAR_TYPE_VEC4 in PatchT4_Console. Those four are
-// evenly spaced over [friendlyNameHealthColorRedAt, 100%] health, so their names
-// are ramp quarters, not health percentages: with the default redAt of 0.20 they
-// land at 80 / 60 / 40 / 20% and anything below 20% stays on the last stop.
-//
-// Vanilla symbols come from the cod/ headers, the T4M dvars from T4.h
-// (registered in PatchT4_Console). Nothing is resolved with T4M::GetAddress
-// here except the detour target and the CG_Draw2D call site.
+// Color ramp: friendlyNameFontColor at 100% (snapshotted), then friendlyNameHealthColor75 / 50 / 25 / 0, evenly
+// spaced over [friendlyNameHealthColorRedAt, 100%]: 80 / 60 / 40 / 20% health with the default redAt of 0.20.
 // ==========================================================
 
 #include "StdInc.h"
@@ -56,12 +41,8 @@ namespace
 		return T4M::MT_NodePtr(0, id) + 4;
 	}
 
-	// @new — per-entity opt-in read from the GSC variable table.
-	//
-	// Same path the VM takes for OP_EvalFieldVariable: FindVariable() then
-	// Scr_EvalVariable(). Scr_FindVariableField() is deliberately NOT used — on a
-	// missing field of a VAR_ENTITY it falls through to the built-in field getters,
-	// which touch the VM stack and can raise Scr_Error.
+	// @new — per-entity opt-in read from the GSC variable table, as OP_EvalFieldVariable does. Not Scr_FindVariableField():
+	// on a missing field it falls through to the built-in getters, which touch the VM stack and can raise Scr_Error.
 	bool EntityWantsHealthColor(int entnum)
 	{
 		// Canonical ids are wiped by SL_BeginLoadScripts on every script load, so
@@ -106,9 +87,7 @@ namespace
 		colorOverridden = false;
 	}
 
-	// Ramp stops below 100%, in descending health order. The 100% stop is the
-	// snapshot of friendlyNameFontColor itself, so full health stays bit-identical
-	// to vanilla and honours a player-side "set friendlyNameFontColor".
+	// Ramp stops below 100%, in descending health order.
 	const int RAMP_SEGMENTS = 4;   // quarters of the ramp span, evenly spaced by 0.25
 
 	// Highest value friendlyNameHealthColorRedAt may take; keeps the span non-zero.
@@ -218,13 +197,8 @@ namespace
 
 namespace T4M
 {
-	// -----------------------------------------------------------------------
-	// @modified — vanilla sub_561D30 reconstructed branch for branch, plus the
-	// health-coloring block. Enriched behavior, so T4M:: and not
-	// T4_Reconstructed::. Vanilla is __usercall(ecx = ent); the wrapper below
-	// feeds this cdecl body. extern "C" -> flat linker symbol for that wrapper.
+	// @modified — sub_561D30 G_UpdateFriendlyOverlay + the health coloring. usercall(ent@ecx), through the wrapper below.
 	// DETOURED — do not call directly.
-	// -----------------------------------------------------------------------
 	extern "C" void __cdecl G_UpdateFriendlyOverlay(gentity_s* ent)
 	{
 		gclient_s* client = ent->client;
@@ -337,10 +311,7 @@ namespace T4M
 	}
 }
 
-// ---------------------------------------------------------------------------
-// Install. Init-time (Sys_RunInit): NO engine prints here.
-// The T4M dvars this reads are registered by PatchT4_Console (T4.h externs).
-// ---------------------------------------------------------------------------
+// Install. No engine prints here (Sys_RunInit).
 void PatchT4MAM_FriendOverlay()
 {
 	if (const uintptr_t site = T4M::GetAddress("CG_Draw2D_DrawFriendOverlay_site"))

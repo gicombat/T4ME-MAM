@@ -1590,7 +1590,7 @@ yytable,0x0082F518,,0x0082F528,
 yytext,0x03BE2234,,0x03BE2234,
 yytranslate,0x0082ED08,,0x0082ED18,
 # ---------------------------------------------------------------------------
-# AI limit (MAX_ACTORS 32 -> 64) ? see R&D analysis/actor_sentient_RE.md.
+# AI limit (MAX_ACTORS 32 -> 64).
 # 'ger' VAs derived by masked prologue signature, then verified byte-for-byte
 # against CoDWaW_steam_ger.exe.unpacked.exe on every site.
 # Data VAs (.data/.bss) are identical in both exes.
@@ -1697,7 +1697,7 @@ aiTree_SvLoadEnd_5130F8,0x005130F8,,0x005131E8,
 cgStructBase,0x03473288,,0x03473288,
 aiTree_CgDisp_403B77,0x00403B77,,0x00403B77,
 aiTree_CgDisp_42A492,0x0042A492,,0x0042A492,
-# AI limit phase 8 - sentientInfo/vis_blockers side table (R&D analysis/actor_sentientinfo_sidetable.md).
+# AI limit phase 8 - sentientInfo/vis_blockers side table.
 # ger verified 2026-09-19 by normalized body match (ReadActor + its 4 callees) and by the
 # imm32 of "mov [ebx+21CCh], offset emptyString" read in both unpacked exes. BSS identical.
 ReadActor,0x0050F3F0,,0x0050F4E0,
@@ -1714,7 +1714,7 @@ ReadActor_staticProximity,0x04E31B78,,0x04E31B78,
 ReadActor_staticDtor,0x007EA520,,0x007EA510,
 crt_atexit,0x007AB4B0,,0x007AB4B0,
 # AI limit phase 8.2 - readers/writers of actor_s::sentientInfo / vis_blockers and their callees
-# (R&D analysis/actor_sentientinfo_sidetable.md). ger: pair.py 0 mismatches, or decoded-body compare.
+# ger: pair.py 0 mismatches, or decoded-body compare.
 SentientInfo_Copy,0x004B4650,,0x004B44B0,
 Actor_DissociateSentient,0x004B56F0,,0x004B5550,
 Actor_Pain,0x004B6870,,0x004B66D0,
@@ -2900,6 +2900,7 @@ CG_DrawBulletImpacts,0x00468D30,,0x00468DB0,
 CG_CalcCrosshairPosition,0x0043CE70,,0x0043CE70,
 CG_DrawCrosshair,0x0043E0D0,,0x0043E0D0,
 CG_GetPlayerViewOrigin,0x00468A00,,0x00468A80,
+CG_GetPlayerWeapon,0x0046BF90,,0x0046C010,
 CG_Trace,0x0046D5B0,,0x0046D630,
 cg_thirdPerson_max_site,0x006607EA,,0x0066051A,
 dvar_cg_thirdPerson,0x0339CC14,,0x0339CC14,

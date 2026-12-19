@@ -1,17 +1,14 @@
-﻿// Reload extensions — see plans/plan_weapon_reload_ext.md (R&D folder).
-//
+﻿// Reload extensions:
 //   closedBolt             : a non-empty reload may reach clipSize + 1 (chambered round);
 //                            the HUD shows the extra slot only while it is loaded.
 //   reloadAmmoAddEmpty     : rounds added by an empty, non-segmented reload, in place of
-//                            reloadAmmoAdd; 0 / absent -> reloadAmmoAdd. Caps nothing else:
-//                            reloadAmmoAdd still drives non-empty, segmented, noPartialReload.
+//                            reloadAmmoAdd (0 / absent -> reloadAmmoAdd).
 //   reloadStartEmpty*      : segmented reload started on an empty clip gets its own start
 //                            anim / time / add / sounds. Latched as vm-anim
-//                            T4M::VM_ANIM_RELOAD_START_EMPTY in ps->weapAnim, which is
-//                            networked and saved; EV_RELOAD_START carries eventParm 1.
+//                            T4M::VM_ANIM_RELOAD_START_EMPTY in ps->weapAnim (networked and
+//                            saved); EV_RELOAD_START carries eventParm 1.
 //
-// Every function here is a vanilla reconstruction with one @modified branch,
-// detoured at the vanilla entry so all callers go through it.
+// Every function here is a vanilla reconstruction with one @modified branch.
 
 #include "StdInc.h"
 #include "T4.h"
@@ -755,10 +752,8 @@ namespace T4M
 		}
 	}
 
-	// @modified — branch inserted in front of sub_4643A0 by T4M_ChooserHook_LowReady.
-	// Mirrors a vanilla chooser case (pre-switch ADS blend, dedup, slot play, dedup
-	// store) for the T4M vm-anim codes: lowReady 0x20-0x22 -> slots 0x25-0x27,
-	// VM_ANIM_RELOAD_START_EMPTY -> VM_SLOT_RELOAD_START_EMPTY.
+	// @modified — in front of sub_4643A0: vanilla chooser case for the T4M vm-anim codes. lowReady 0x20-0x22 -> slots
+	// 0x25-0x27, VM_ANIM_RELOAD_START_EMPTY -> VM_SLOT_RELOAD_START_EMPTY.
 	extern "C" bool __cdecl ViewmodelChooser_CustomSlot(playerState_s* ps, void* weaponHandle)
 	{
 		const int vmAnim = ps->weapAnim & ~0x200;

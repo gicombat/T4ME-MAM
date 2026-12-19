@@ -1,13 +1,12 @@
-// Weapon anim variants (plans/plan_weapon_anim_variants.md) - weapon fields animVariant<1..16>*:
+// Weapon anim variants - weapon fields animVariant<1..16>*:
 //   Type     weapon anim field varied ("reloadAnim", "fireAnim", ...), Anim the xanim played instead,
 //   Chance   percent (matching variants share 100; what is left plays the weapon's own anim),
 //   AmmoMin / AmmoMax  clip ammo when the anim starts (AmmoMax -1 = no maximum),
 //   Time     length the anim is scaled to (0 = the weapon's time for that anim),
 //   AddTime / AmmoAdd  reloads only (0 = the weapon's); AmmoAdd below the clip size needs that much in reserve,
 //   Fallback picked only when no other variant of the anim matches.
-// Reload / reload-empty variants are chosen by pmove (state length, add time, ammo added) and
-// sent as vm-anim code VM_ANIM_VARIANT_BASE + k; every other anim is chosen by the viewmodel
-// chooser and keeps the weapon's state length.
+// Reload variants are chosen by pmove and sent as vm-anim code VM_ANIM_VARIANT_BASE + k; the others by the viewmodel
+// chooser, which keeps the weapon's state length.
 #include "StdInc.h"
 #include "t4_headers.h"
 #include "T4.h"
@@ -76,9 +75,8 @@ namespace
 		}
 	}
 
-	// Variant index for this slot and clip ammo, -1 = the weapon's own anim. Fallback variants are only
-	// considered when no other one matches. reserve >= 0 (reloads): a variant adding AmmoAdd rounds, less than
-	// a full clip, needs them in reserve.
+	// Variant index for this slot and clip ammo, -1 = the weapon's own anim. reserve >= 0 (reloads): a variant adding
+	// AmmoAdd rounds, less than a full clip, needs them in reserve.
 	int Pick(const WeaponDef* weapDef, int slot, int clip, int reserve)
 	{
 		if (!T4M::WeaponDef_HasT4MFields(weapDef))

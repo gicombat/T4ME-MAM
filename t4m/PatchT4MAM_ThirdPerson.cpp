@@ -4,7 +4,7 @@
 // Component: clientdll
 // Purpose: cg_thirdPerson 3. Shoulder camera on the predicted eye; the usercmd gun angles, which the SP server
 //          fires along (sub_551380), aim from the eye at the point under the crosshair; crosshair drawn at the
-//          centre; scoped weapons aim in first person. Plan: plans/plan_thirdperson_mode3.md
+//          centre; scoped weapons aim in first person.
 // ==========================================================
 
 #include "StdInc.h"

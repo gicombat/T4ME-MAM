@@ -3,9 +3,6 @@
 //
 // Component: clientdll
 // Purpose: Runtime address mapping reader (see AddrMap.h).
-//          The CSV is embedded in the DLL as resource IDR_ADDR_CSV
-//          (t4m.rc -> Resource\addr_mapping.csv); nothing is read
-//          from disk at runtime.
 // ==========================================================
 #include "StdInc.h"
 #include "AddrMap.h"
@@ -20,10 +17,8 @@
 namespace T4M
 {
 	// ---- exe signatures (first dword of .text @ 0x00401000) --------------
-	// Only meaningful BEFORE PatchT4_SteamDRM decrypts .text; afterwards ENG
-	// and GER both read kSigSteamEng. The GER decision is therefore taken from
-	// environment::exeVariant() (primed early in DllMain, pre-decrypt), never
-	// from a lazy read here.
+	// Valid only before PatchT4_SteamDRM decrypts .text (ENG and GER both read kSigSteamEng afterwards): the GER
+	// decision comes from environment::exeVariant(), never from a late read here.
 	static constexpr uintptr_t kSigAddr      = 0x00401000;
 	static constexpr DWORD     kSigLanFixed  = 0x9EF490B8;
 	static constexpr DWORD     kSigSteamEng  = 0x83EC8B55;
@@ -42,9 +37,7 @@ namespace T4M
 		bool      used     = false;   // set by GetAddress — see AddrMap_ForEach (P3)
 	};
 
-	// Function-local static: constructed on first use. Avoids the static-init-order
-	// fiasco when a name-keyed symbol<> resolves (via T4M::GetAddress) during static
-	// initialization, before this TU's namespace-scope globals are constructed.
+	// Function-local static: symbol<> may resolve before this TU's globals are constructed.
 	static std::unordered_map<std::string, AddrEntry>& Map()
 	{
 		static std::unordered_map<std::string, AddrEntry> m;
@@ -159,10 +152,7 @@ namespace T4M
 		return static_cast<uintptr_t>(std::strtoull(s.c_str(), nullptr, 16)); // tolerates "0x" prefix
 	}
 
-	// A CSV cell of "-1" marks an address not yet known (placeholder, e.g. a
-	// reconstruction whose VA hasn't been located). Treat it exactly like an
-	// empty cell: the column resolves to 0 and GetAddress() warns if used.
-	// (Without this, strtoull("-1",,16) would yield 0xFFFFFFFF — a garbage VA.)
+	// "-1" = address not known yet, same as an empty cell (strtoull would yield 0xFFFFFFFF).
 	static inline bool IsUnresolvedCell(const std::string& s)
 	{
 		return s.empty() || s == "-1";
@@ -242,10 +232,8 @@ namespace T4M
 		return Map().size();
 	}
 
-	// Signal (once per name+variant, to avoid flooding) that a requested address
-	// is not present for the running exe — unknown name, empty CSV column for the
-	// current variant, or a resolved value of 0. MessageBox so it is visible even
-	// without a debugger attached; OutputDebugString as well.
+	// Reports, once per name + variant, an address missing for the running exe (unknown name, empty column or 0).
+	// MessageBox so it shows without a debugger.
 	static void WarnMissingAddress(const char* name, const char* detail)
 	{
 		static std::unordered_set<std::string> warned;
@@ -297,7 +285,7 @@ namespace T4M
 				else
 				{
 					WarnMissingAddress(name, "no 'ger' value in CSV (falling back to default eng VA)");
-					va = e.def; // ger SP shares the SP layout with eng until ger is filled
+					va = e.def; // best effort: code VAs differ between the two exes
 				}
 				break;
 
@@ -362,9 +350,7 @@ namespace T4M
 		return g_loaded ? "embedded:IDR_ADDR_CSV" : "";
 	}
 
-	// P3 — walk every row so a caller can report dead keys and live keys whose
-	// variant column is still a placeholder. Printing stays out of here: this
-	// file must remain callable during DLL init, where the console does not exist.
+	// Walks every row (dead keys, placeholder columns). No printing here: callable during DLL init.
 	void AddrMap_ForEach(AddrMapRowFn cb, void* ctx)
 	{
 		if (!g_loaded)

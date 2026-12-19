@@ -31,7 +31,7 @@ namespace T4
 		WEAK symbol<void*(void* dst, int c, size_t n)>Mem_Memset{ "Mem_Memset" };
 		WEAK symbol<void*(void* dst, const void* src, size_t n)>Sys_MemCpy{ "Sys_MemCpy" };
 
-		// --- AI limit phase 8.2 (math / CRT) ------------------------------
+		// --- AI limit (math / CRT) ------------------------------
 		// WaW sub_7E137E — CRT __libm_sse2_atan2: usercall(y@xmm0, x@xmm1) -> double@xmm0.
 		inline double libm_sse2_atan2(double y, double x)
 		{

@@ -7,11 +7,7 @@
 #include "SDLLP.h"
 #include <map>
 
-// Pre-emptive declaration of Direct3DCreate9 WITH __declspec(dllexport) BEFORE T4.h is
-// included. T4.h transitively pulls in <d3d9.h> via cod/xasset.hpp, which forward-declares
-// `Direct3DCreate9` without dllexport. Defining it later with dllexport then triggers
-// C2375 ("redefinition; different linkage"). Declaring it here first makes dllexport
-// "sticky" when d3d9.h re-declares without an attribute, MSVC keeps the export.
+// Declared with dllexport before T4.h: d3d9.h declares it without, and adding dllexport afterwards raises C2375.
 struct IDirect3D9;
 extern "C" __declspec(dllexport) IDirect3D9* __stdcall Direct3DCreate9(UINT SDKVersion);
 
@@ -247,7 +243,5 @@ extern "C"
 	}
 }
 
-// Alias the decorated stdcall export `_Direct3DCreate9@4` to the plain undecorated name
-// `Direct3DCreate9` that CoDWaW.exe imports. d3d9.dll itself exports it undecorated via a
-// .def file; we replicate that here without needing one.
+// Exports `_Direct3DCreate9@4` under the undecorated name CoDWaW.exe imports.
 #pragma comment(linker, "/EXPORT:Direct3DCreate9=_Direct3DCreate9@4")

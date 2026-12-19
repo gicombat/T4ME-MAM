@@ -2,23 +2,8 @@
 // T4M project
 //
 // Component: clientdll
-// Purpose: C++ migration of the g_assetEntryPool DB layer — replaces the
-//          PatchT4MemoryLimits byte-patches of the 25 hardcoded 0xA51C50 pool
-//          references with faithful reconstructions that read the C++ pointer
-//          T4::engine::g_assetEntryPool. Once all 13 functions are detoured, the
-//          pool base/size are 100% C++ and the byte-patches are removed.
-//
-// Plan  : plans/plan_memory_full_detour.md  (§0 vision élargie)
-// Invent: analysis/asset_pool_cpp_migration_inventory.md
-//
-// Each function is a byte-faithful port of its vanilla body; the ONLY change is
-// that "entry = 0xA51C50 + index*0x10" becomes "&g_assetEntryPool[index].entry".
-// The db hash table (db_hashTable, 0x8000 uint16 buckets), the free list
-// (g_freeAssetEntries) and the reader lock (DB_ReaderAcquire/Release) are reused
-// from cod/ — never re-inlined.
-//
-// Detours are wired in one shot at the end (PatchT4_AssetPool), matching the
-// "all 13 at once" decision; each is on its own line so a crash can be bisected.
+// Purpose: g_assetEntryPool in C++: faithful ports of the functions that hardcoded the pool base
+//          (0xA51C50). Reading T4::engine::g_assetEntryPool instead is their only change.
 // ==========================================================
 
 #include "StdInc.h"
@@ -61,9 +46,7 @@ namespace T4_Reconstructed
 		}
 	}
 
-	// WaW sub_48DF60 — cdecl(type, out). Fills out[] with the header of every entry
-	// of the given type (out may be NULL to only count) and returns the count.
-	// Reference: 0x48DFB4.
+	// WaW sub_48DF60 — cdecl(type, out). Headers of every entry of a type (out may be NULL), returns the count.
 	extern "C" int __cdecl DB_GetAllXAssetOfType(int type, void** out)
 	{
 		T4M::DB_ReaderAcquire();
@@ -87,10 +70,8 @@ namespace T4_Reconstructed
 		return count;
 	}
 
-	// WaW sub_48D560 — cdecl(type, callback, data, includeOverride). Calls
-	// callback(header, data) for every entry of the given type, and (if
-	// includeOverride) for each entry down its nextOverride chain.
-	// References: 0x48D5B8, 0x48D5E5.
+	// WaW sub_48D560 — cdecl(type, callback, data, includeOverride). callback(header, data) for every entry of a type, and
+	// for its nextOverride chain if includeOverride.
 	extern "C" void __cdecl DB_EnumXAssets(
 		int type, void(__cdecl* callback)(void* header, void* data), void* data, char includeOverride)
 	{
@@ -164,9 +145,8 @@ namespace T4_Reconstructed
 		}
 	}
 
-	// WaW sub_48F670 — cdecl(). Frees every loaded asset (per-type free handler),
-	// returns every entry to the free list and clears the hash table. Called under
-	// the writer lock during a full unload. Reference: 0x48F68C.
+	// WaW sub_48F670 — cdecl(). Full unload, under the writer lock: frees every asset, rebuilds the free list, clears the
+	// hash table.
 	extern "C" void __cdecl DB_CleanupAssetRefs()
 	{
 		for (int b = 0; b < kHashBuckets; ++b)
@@ -192,10 +172,8 @@ namespace T4_Reconstructed
 		}
 	}
 
-	// WaW sub_48D340 — cdecl(). Re-inits the per-type asset pools and (re)builds the
-	// g_assetEntryPool free list. This is the size keystone: the pool base and the
-	// entry count are now C++ constants (kAssetEntryPoolSize) instead of the .text
-	// immediates 0xA51C50 / 0x7FFF0. References: 0x48D371/382/388/390/398.
+	// WaW sub_48D340 — cdecl(). Inits the per-type pools and builds the free list. Base and count are C++ values
+	// (kAssetEntryPoolSize) instead of the immediates 0xA51C50 / 0x7FFF0.
 	extern "C" void __cdecl DB_InitAssetEntryPool()
 	{
 		for (int type = 0; type < kAssetTypeCount; ++type)
@@ -209,10 +187,8 @@ namespace T4_Reconstructed
 		pool[kAssetEntryPoolSize].next = nullptr;             // free-list terminator
 	}
 
-	// WaW sub_48F9B0 — cdecl(). Post-unload cleanup: dispatch the in-use handler on
-	// every still-owned entry, then compact each hash chain in place — free the
-	// dead+unreferenced entries, clear the name registration on dead-but-referenced
-	// ones, keep owned ones. References: 0x48F9D4, 0x48FA28.
+	// WaW sub_48F9B0 — cdecl(). Post-unload cleanup: in-use handler on every owned entry, then each hash chain compacted
+	// (dead unreferenced entries freed, dead referenced ones lose their name registration).
 	extern "C" void __cdecl DB_PostUnloadCleanup()
 	{
 		SL_TransferSystem();
@@ -291,9 +267,7 @@ __declspec(naked) void W_DB_SetInuseByHeader()
 	}
 }
 
-// @wrapper — usercall(type@edi) -> cdecl. Detoured over sub_48D7D0. The
-// reconstruction (T4_Reconstructed::DB_FindDefaultAsset, T4.cpp) already existed
-// but was never detoured; this wires it, spilling edi to the stack.
+// @wrapper — sub_48D7D0, usercall(type@edi) -> cdecl.
 __declspec(naked) void W_DB_FindDefaultAsset()
 {
 	__asm
@@ -305,10 +279,7 @@ __declspec(naked) void W_DB_FindDefaultAsset()
 	}
 }
 
-// Wire the 8 reconstructed g_assetEntryPool functions in one shot (the "all at
-// once" decision, minus the deferred sub_48F9B0). Each USE_JUMP detour makes the
-// vanilla body — with its now-redundant MemoryLimits byte-patch — unreachable, so
-// the matching byte-patches are removed in PatchT4MemoryLimits.
+// USE_JUMP: the vanilla bodies become unreachable.
 void PatchT4_AssetPool()
 {
 	using Detours::X86::DetourFunction;

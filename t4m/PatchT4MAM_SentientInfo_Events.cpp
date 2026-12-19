@@ -2,14 +2,9 @@
 // T4M project
 //
 // Component: clientdll
-// Purpose: AI limit phase 8.2 - reconstructions detoured so that their accesses to
-//          actor_s::sentientInfo / vis_blockers go through T4M::Actor_SentientInfo /
-//          T4M::Actor_VisBlocker (side table, see PatchT4MAM_ActorSentientInfo.cpp).
-//          CoD4 actor_events.cpp / actor_exposed.cpp / actor_orientation.cpp / actor_senses.cpp:
-//          Actor_EventPain, Actor_EventBullet, Actor_ReceivePointEvent, Actor_ReceiveLineEvent,
-//          Actor_Exposed_Combat, Actor_FaceEnemy, Actor_SightTrace (vis_blockers)
-//
-//          R&D analysis/actor_sentientinfo_sidetable.md
+// Purpose: Reconstructions that reach actor_s::sentientInfo / vis_blockers through the T4M accessors
+//          (PatchT4MAM_ActorSentientInfo.cpp), otherwise 1:1 with vanilla, inlined callees included.
+//          CoD4 actor_events.cpp / actor_exposed.cpp / actor_orientation.cpp / actor_senses.cpp.
 //
 // Started: 2026-09-19
 // ==========================================================
@@ -41,14 +36,7 @@ namespace
 	}
 }
 
-// ==========================================================
-// sub_4C7890 — Actor_EventPain
-// ==========================================================
-
-// @modified — sub_4C7890 / CoD4 game/actor_events.cpp Actor_EventPain (Actor_WasAttackedBy
-//   inlined, pCasualty dropped by WaW). 1:1 with vanilla except sentientInfo/vis_blockers go
-//   through the T4M accessors.
-//   DETOURED — do not call directly.
+// @modified — sub_4C7890, CoD4 Actor_EventPain (pCasualty dropped by WaW). DETOURED — do not call directly.
 void T4_Reconstructed::Actor_EventPain(actor_s* self, sentient_s* pAttacker)
 {
 	const int idx = SentientIndex(pAttacker);
@@ -69,14 +57,8 @@ __declspec(naked) void T4M::Actor_EventPain_Wrapper()
 	}
 }
 
-// ==========================================================
-// sub_4C7930 — Actor_EventBullet
-// ==========================================================
-
-// @modified — sub_4C7930 / CoD4 game/actor_events.cpp Actor_EventBullet (Actor_WasAttackedBy
-//   inlined; WaW drops the null-sentient test, its only caller does it). 1:1 with vanilla
-//   except sentientInfo/vis_blockers go through the T4M accessors.
-//   DETOURED — do not call directly.
+// @modified — sub_4C7930, CoD4 Actor_EventBullet (WaW drops the null-sentient test, its only caller does it).
+// DETOURED — do not call directly.
 void T4_Reconstructed::Actor_EventBullet(actor_s* self, gentity_s* originator, const float* vStart,
                                          const float* vEnd, int suppression)
 {
@@ -106,14 +88,8 @@ __declspec(naked) void T4M::Actor_EventBullet_Wrapper()
 	}
 }
 
-// ==========================================================
-// sub_4C79A0 — Actor_ReceivePointEvent
-// ==========================================================
-
-// @modified — sub_4C79A0 / CoD4 game/actor_events.cpp Actor_ReceivePointEvent (WaW: no
-//   Actor_DumpEvents, no fDistSqrd/fRadiusSqrd, Actor_CaresAboutInfo partly inlined).
-//   1:1 with vanilla except sentientInfo/vis_blockers go through the T4M accessors.
-//   DETOURED — do not call directly.
+// @modified — sub_4C79A0, CoD4 Actor_ReceivePointEvent (WaW: no Actor_DumpEvents, no fDistSqrd / fRadiusSqrd).
+// DETOURED — do not call directly.
 void T4_Reconstructed::Actor_ReceivePointEvent(actor_s* self, gentity_s* originator, int eType,
                                                const float* vOrigin)
 {
@@ -210,14 +186,7 @@ __declspec(naked) void T4M::Actor_ReceivePointEvent_Wrapper()
 	}
 }
 
-// ==========================================================
-// sub_4C7BD0 — Actor_ReceiveLineEvent
-// ==========================================================
-
-// @modified — sub_4C7BD0 / CoD4 game/actor_events.cpp Actor_ReceiveLineEvent (WaW: two
-//   stack args after self, Actor_WasAttackedBy + Actor_UpdateLastKnownPos inlined for 0xF).
-//   1:1 with vanilla except sentientInfo/vis_blockers go through the T4M accessors.
-//   DETOURED — do not call directly.
+// @modified — sub_4C7BD0, CoD4 Actor_ReceiveLineEvent (WaW: two stack args after self). DETOURED — do not call directly.
 void T4_Reconstructed::Actor_ReceiveLineEvent(actor_s* self, gentity_s* originator, int eType,
                                               const float* vStart, const float* vEnd)
 {
@@ -253,15 +222,7 @@ __declspec(naked) void T4M::Actor_ReceiveLineEvent_Wrapper()
 	}
 }
 
-// ==========================================================
-// sub_4C7DB0 — Actor_Exposed_Combat
-// ==========================================================
-
-// @modified — sub_4C7DB0 / CoD4 game/actor_exposed.cpp Actor_Exposed_Combat
-//   (Actor_GetTargetSentient, Path_IsValidClaimNode and the ORIENT_TO_ENEMY
-//   Actor_SetOrientMode inlined as vanilla does). 1:1 with vanilla except
-//   sentientInfo/vis_blockers go through the T4M accessors.
-//   DETOURED — do not call directly.
+// @modified — sub_4C7DB0, CoD4 Actor_Exposed_Combat. DETOURED — do not call directly.
 void T4_Reconstructed::Actor_Exposed_Combat(actor_s* self)
 {
 	T4::game::Actor_AnimCombat(self);
@@ -311,14 +272,7 @@ __declspec(naked) void T4M::Actor_Exposed_Combat_Wrapper()
 	}
 }
 
-// ==========================================================
-// sub_4D5D60 — Actor_FaceEnemy
-// ==========================================================
-
-// @modified — sub_4D5D60 / CoD4 game/actor_orientation.cpp Actor_FaceEnemy
-//   (Actor_GetTargetPosition / Actor_HasPath / Actor_FaceVector partly inlined as vanilla
-//   does). 1:1 with vanilla except sentientInfo/vis_blockers go through the T4M accessors.
-//   DETOURED — do not call directly.
+// @modified — sub_4D5D60, CoD4 Actor_FaceEnemy. DETOURED — do not call directly.
 void T4_Reconstructed::Actor_FaceEnemy(actor_s* self, ai_orient_t* pOrient)
 {
 	sentient_s* const selfSentient = self->sentient;
@@ -421,15 +375,8 @@ __declspec(naked) void T4M::Actor_FaceEnemy_Wrapper()
 	}
 }
 
-// ==========================================================
-// sub_4DEF20 — Actor_SightTrace
-// ==========================================================
-
-// @modified — sub_4DEF20 / CoD4 game/actor_senses.cpp Actor_SightTrace (WaW adds the
-//   per-sentient vis_blockers hint fed into SV_SightTrace, and a proximity prim list).
-//   1:1 with vanilla except sentientInfo/vis_blockers go through the T4M accessors.
-//   Plain __stdcall (4 stack args, retn 10h, result in al): detoured without a wrapper.
-//   DETOURED — do not call directly.
+// @modified — sub_4DEF20, CoD4 Actor_SightTrace (WaW adds the per-sentient vis_blockers hint and a proximity prim list).
+// stdcall, 4 stack args, result in al: detoured without a wrapper. DETOURED — do not call directly.
 bool __stdcall T4_Reconstructed::Actor_SightTrace(actor_s* self, const float* start, const float* end,
                                                   int passEntNum)
 {

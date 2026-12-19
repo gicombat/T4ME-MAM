@@ -5,14 +5,9 @@
 #include <cstddef>
 #include <cstring>
 
-// =============================================================================
-// (1) WeaponDef pool stride bump 0x9AC -> sizeof(WeaponDef)
-// =============================================================================
-//
-// MUST run before PatchT4_MemoryLimits so DB_ReallocXAssetPool(WEAPON, ...)
-// queries the patched size getter (sub_47AF00) and allocates 512 * stride bytes.
-// Branch A of sub_486780 (mov ecx, 9ACh at 0x00486796 - .ff stream read via sub_47B0E0)
-// is intentionally NOT patched: changing it would desync the .ff binary stream.
+// (1) WeaponDef pool stride 0x9AC -> sizeof(WeaponDef)
+// Must run before PatchT4_MemoryLimits, whose DB_ReallocXAssetPool(WEAPON, ...) reads the patched size getter
+// (sub_47AF00). The "mov ecx, 9ACh" at 0x00486796 (.ff stream read) stays, or the stream would desync.
 
 static_assert(sizeof(WeaponDef) == 0xD74 && offsetof(WeaponDef, animVariants) == 0xA00 && offsetof(WeaponDef, clipHideTags) == 0xCC0
     && offsetof(WeaponDef, clipFollowTag) == 0xD50 && offsetof(WeaponDef, clipHideEffect) == 0xD58 && offsetof(WeaponDef, clipHideSound) == 0xD60
@@ -20,32 +15,11 @@ static_assert(sizeof(WeaponDef) == 0xD74 && offsetof(WeaponDef, animVariants) ==
     "WeaponDef: vanilla 0x9AC + lowReady 0x30 + reload extensions 0x20 + alt-mode 0x4 + anim variants 0x2C0 + clip hide tags 0xA4 + clip spin 0x10");
 
 
-// =============================================================================
-// (2) .weapon text parser field-def table extension
-// =============================================================================
-//
-// Vanilla field-def table at off_8DDF48: 565 entries x 12 bytes.
-// Each entry: { const char* name, uint32 weapondef_offset, uint32 type }.
-//
-// Type indicators:
-//   Types 0..0x0B are generic parsers handled in sub_5F75D0's jumptable. Each
-//   reads from the entry's `offset` field and writes to WeaponDef+offset:
-//     0x00 -> string callback (calls arg_18 = sub_423DD0)
-//     0x04 -> atoi generic int (digits only; atoi("0.5")=0, NOT useful for "time")
-//     0x06 -> atof generic float
-//     0x07 -> atof * 1000 stored as int (seconds -> milliseconds-as-int)
-//     others -> bool, sized-string, asset lookups
-//   Types 0x0C..0x23 are FIELD-SPECIFIC parsers in sub_423250 with HARDCODED
-//   weapondef offsets — DO NOT use these for new fields.
-//
-// For our 12 lowReady fields:
-//   iLowReadyInTime/LoopTime/OutTime -> 0x07 (seconds -> ms-as-int)
-//   lowReadyOfs*/Rot*                -> 0x06 (atof generic float)
-//   slowReady*Anim                   -> 0x00 (string callback)
-//
-// Reload extension types match their vanilla counterparts in the table
-// (segmentedReload 0x05, reloadAmmoAdd 0x04, reloadStartTime 0x07,
-// reloadStartAnim 0x00, reloadStartSound 0x0B).
+// (2) .weapon field-def table (off_8DDF48, 565 x { name, weapondef offset, type }) extended
+// Types 0..0x0B are generic parsers (sub_5F75D0):
+//   0x00 string callback        0x04 atoi        0x06 atof        0x07 atof * 1000 as int (seconds -> ms)
+//   0x05 as segmentedReload     0x0B as reloadStartSound
+// Types 0x0C..0x23 (sub_423250) write hardcoded weapondef offsets: never use them for a new field.
 
 namespace T4M
 {
@@ -252,9 +226,6 @@ namespace T4M
         return (*T4::engine::fs_game)->current.string[0] != '\0' || !(*T4::engine::dvar_singlethreadRender)->current.enabled;
     }
 }
-// =============================================================================
-// Single entry-point — replaces PatchT4M_WeaponDefSize() + PatchT4M_WeaponDefParser()
-// =============================================================================
 
 void PatchT4MAM_WeaponDef()
 {

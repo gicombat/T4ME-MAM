@@ -11,7 +11,7 @@ namespace T4
 		// Variable
 		WEAK symbol<void> AnimAllocCb{ "AnimAllocCb" };		
 
-		// --- AI limit phase 8.2 (DObj) ------------------------------
+		// --- AI limit (DObj) ------------------------------
 		// WaW sub_60FAE0 — usercall(obj@ecx, header@eax, buffer@stack) ; retn, caller cleans 4.
 		// Buffer size 0x800 is hardcoded in the callee.
 		inline void DObjDisplayAnimToBuffer(const void* obj, const char* header, char* buffer)
@@ -27,7 +27,7 @@ namespace T4
 			}
 		}
 
-		// --- Bones per DObj 128 -> 200 (plans/plan_bone_limit_assembly_increase.md) ---
+		// --- Bones per DObj 128 -> 200 --------------------------------------
 		WEAK symbol<void(DObjModel_s* dobjModels, unsigned int numModels)> DObjDumpCreationInfo{ "DObjDumpCreationInfo" };
 		WEAK symbol<void(const DObj_s* obj, XAnimInfo* info, float weightScale, int bClear, int bNormQuat,
 			void* animInfo, int rotTransArrayIndex, DObjAnimMat* rotTransArray)> XAnimCalc{ "XAnimCalc" };
@@ -295,7 +295,7 @@ namespace T4
 			return result;
 		}
 
-		// --- Client pose (plans/plan_weapon_sling_physics.md) ---------------
+		// --- Client pose ----------------------------------------------------
 		// WaW sub_60B790 — usercall(obj@eax, partBits@stack) ; caller cleans 4.
 		inline void DObjCalcSkel(const DObj_s* obj, int* partBits)
 		{

@@ -2,16 +2,11 @@
 // T4M project
 //
 // Component: clientdll
-// Purpose: AI limit phase 9 - the client compass keeps its own per-actor array,
-//          s_compassActors[localClient][36]: entries 0..31 are indexed by actor index,
-//          32..35 by client number + 32. Past 32 actors the pings overwrote the player
-//          slots, and past 36 they ran into the next compass struct (0x907E98), while the
-//          draw loop only ever showed 36. The array moves to a T4M buffer of
-//          NEW_MAX_ACTORS + SP_MAX_CLIENTS entries, players at NEW_MAX_ACTORS.
-//          The two small writers are reconstructed and detoured; the draw, clear and
-//          savegame-restore functions are large and only get their constants rewritten.
-//
-//          R&D analysis/actor_sentientinfo_sidetable.md (phase 9)
+// Purpose: s_compassActors[localClient][36] moved to a T4M buffer of NEW_MAX_ACTORS + SP_MAX_CLIENTS
+//          entries, players at NEW_MAX_ACTORS (vanilla: 0..31 actors, 32..35 clients). Past 32 actors
+//          the pings overwrote the player slots, then the next compass struct (0x907E98).
+//          The two small writers are detoured; draw, clear and savegame restore only get their
+//          constants rewritten.
 //
 // Started: 2026-09-19
 // ==========================================================
@@ -70,10 +65,8 @@ namespace
 	};
 }
 
-// @modified — sub_434A80 / CoD4 cgame/cg_compassfriendlies.cpp CG_CompassAddWeaponPingInfo.
-//   1:1 with vanilla except the entry comes from the grown T4M array (COMPASS_ENTRIES per
-//   local client). Players keep vanilla's index (clientNum, without the +32 used elsewhere).
-//   DETOURED — do not call directly.
+// @modified — sub_434A80, CoD4 CG_CompassAddWeaponPingInfo on the grown array. Players keep vanilla's index (clientNum,
+// without the +32 used elsewhere). DETOURED — do not call directly.
 void T4_Reconstructed::CG_CompassAddWeaponPingInfo(int localClientNum, centity_s* cent, const float* origin, int msec)
 {
 	const int eType = At<int>(cent, CENT_ETYPE);
@@ -113,12 +106,9 @@ void T4_Reconstructed::CG_CompassAddWeaponPingInfo(int localClientNum, centity_s
 	}
 }
 
-// @modified — sub_434B30 / CoD4 CG_CompassUpdateActorInfo. 1:1 with vanilla except:
-//   the grown T4M array, players at NEW_MAX_ACTORS instead of 32, and the actor-index sign
-//   test moved before the team read (vanilla reads actorinfo[-1] first and discards it; the
-//   relocated array has no mapped memory in front of it).
-//   Other entity types fall through to entry 0 with team 3, exactly like vanilla.
-//   DETOURED — do not call directly.
+// @modified — sub_434B30, CoD4 CG_CompassUpdateActorInfo on the grown array, players at NEW_MAX_ACTORS. The actor index
+// sign test comes before the team read (vanilla reads actorinfo[-1], unmapped here). Other entity types fall through to
+// entry 0 with team 3, as in vanilla. DETOURED — do not call directly.
 void T4_Reconstructed::CG_CompassUpdateActorInfo(int localClientNum, int entityIndex)
 {
 	const int slot = (localClientNum << 10) + entityIndex;

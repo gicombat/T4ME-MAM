@@ -2,11 +2,9 @@
 // T4M project
 //
 // Component: clientdll
-// Purpose: Wetness on rigid DObj surfaces (helmets, any mesh whose vertices all have one
-//          bone influence: the linker splits it into one rigid surface per bone).
+// Purpose: Wetness on rigid DObj surfaces (helmets, any mesh with one bone influence per vertex).
 //          Vanilla RB_TessXModelRigid fills __characterCharredAmount with (charred, 0, 0, 0)
 //          where the skinned tess puts |wetness| and the top-down flag in .y / .z.
-//          Doc: analysis/wetness_pipeline_RE.md (Etage 3 bis)
 // ==========================================================
 
 #include "StdInc.h"
@@ -23,10 +21,8 @@ static const char kLogStr[] = "%s";
 
 namespace T4M
 {
-	// @modified — sub_73F580 RB_TessXModelRigid (rb_tessTable entry at 0x82A80C). Asm 1:1 with
-	// the vanilla body (labels = vanilla VAs) except the __characterCharredAmount fill at L_73F7C0.
-	// Asm rather than C++: six of the callees are __usercall (R_SetGameTime, R_ChangeDepthRange,
-	// R_HW_SetViewport, R_SetPassShaderObjectArguments, R_DrawXModelRigidSurfLit / Camera).
+	// @modified — sub_73F580 RB_TessXModelRigid (rb_tessTable entry at 0x82A80C), vanilla asm (labels = vanilla VAs) except
+	// the __characterCharredAmount fill at L_73F7C0. In asm because six of the callees are __usercall.
 	extern "C" __declspec(naked) void RB_TessXModelRigid()
 	{
 		__asm

@@ -1,4 +1,4 @@
-// Alt-mode weapons (altWeapon / inventoryType altmode) — analysis/weapon_altmode_RE.md
+// Alt-mode weapons (altWeapon / inventoryType altmode)
 //
 //   Shared ammo        : a base weapon and its altmode variant on the same ammoName (fire
 //                        select) count once in the ammo cap, through the base's maxAmmo, and
@@ -6,9 +6,7 @@
 //   altModeInHandOnly  : on any weapon of an alt chain, the d-pad alt-mode slot (icon and key)
 //                        only targets that chain while it is in hand.
 //
-// Every function here is a vanilla reconstruction with @modified branches, detoured at the
-// vanilla entry so all callers go through it. Stock weapons never share ammo inside an alt
-// chain and carry no altModeInHandOnly, so they behave exactly as vanilla.
+// Vanilla reconstructions with @modified branches; stock weapons behave exactly as vanilla.
 
 #include "StdInc.h"
 #include "T4.h"

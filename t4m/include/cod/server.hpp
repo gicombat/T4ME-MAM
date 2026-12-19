@@ -23,7 +23,7 @@ namespace T4
 			}
 		}
 
-		// --- AI limit phase 8.2 (SV_) ------------------------------
+		// --- AI limit (SV_) ------------------------------
 		// WaW sub_5AC670 — usercall(nprims@eax, prims@ecx, startPos@edi, endPos@esi,
 		//   hitNum@stack, entNum@stack, passEntNum@stack, contentmask@stack) ; retn, caller cleans 10h.
 		// CoD4 SV_SightTrace; WaW adds the proximity prim list (eax/ecx) and reads *hitNum on

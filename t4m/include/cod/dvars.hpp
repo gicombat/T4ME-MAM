@@ -7,7 +7,7 @@ namespace T4
 	{
 		struct dvar_s;
 
-		// --- AI limit phase 8.2 (AI dvars) ------------------------------
+		// --- AI limit (AI dvars) ------------------------------
 		// "ai_foliageSeeThroughDist" — registered in sub_4FF700 (AI dvar init), stored at 0x18E86FC.
 		// CoD4 calls it ai_foliageIngoreDist.
 		WEAK engine::symbol<dvar_s*> ai_foliageSeeThroughDist{ "ai_foliageSeeThroughDist" };
@@ -31,7 +31,7 @@ namespace T4
 		WEAK symbol<void(DWORD)> NET_RegisterDvars{ "NET_RegisterDvars" };
 		WEAK symbol<dvar_t*(const char*)> Dvar_FindMalleableVar{ "Dvar_FindMalleableVar" };
 
-		// --- AI limit phase 8.2 (AI dvars) ------------------------------
+		// --- AI limit (AI dvars) ------------------------------
 		WEAK symbol<T4::dvar::dvar_s*> ai_threatUpdateInterval{ "ai_threatUpdateInterval" };
 
 		WEAK symbol<T4::dvar::dvar_s*> ai_showPotentialThreatDir{ "ai_showPotentialThreatDir" };

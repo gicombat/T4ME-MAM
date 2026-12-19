@@ -5,7 +5,6 @@
 // Purpose: Bones per DObj 128 -> 200 (assemblies; one xmodel stays <= 127).
 //          Bone masks become 256 bits: words 0-3 in DObj_s, words 4-7 in DObjExt.
 //          A DObj of 128 bones or less runs exactly like vanilla.
-//          Plan: plans/plan_bone_limit_assembly_increase.md, RE: analysis/bone_limit_128_RE.md
 // ==========================================================
 
 #include "StdInc.h"

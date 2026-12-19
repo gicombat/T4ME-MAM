@@ -2,39 +2,17 @@
 // T4M project
 //
 // Component: clientdll
-// Purpose:   Let large (>31-fragment) gamestates load over the SP/Local loopback link,
-//            fixing the infinite "dropped gamestate, resending" loop on maps that precache
-//            many distinct models (>~520). TWO independent fixes:
+// Purpose: Large gamestates (> 31 fragments, maps with many models) over the SP loopback link: fixes the
+//          endless "dropped gamestate, resending".
 //
-//   Fix A — completion bug (byte patch, installer below): vanilla Netchan_Process (sub_6786A0)
-//     checks each fragment bit with `test mem,(1<<i)` then `setnle` (signed > 0), which misreads
-//     bit 31 (the sign bit) as "not set" -> any gamestate needing >=32 fragments (last index >=31)
-//     NEVER completes reassembly. Vanilla never hit it (<512 models => <32 fragments); our model
-//     expansion produces 33-fragment gamestates. setnle(0F 9F)->setnz(0F 95) @0x678B59.
+//   Fix A: Netchan_Process (sub_6786A0) tests each fragment bit with setnle, which reads bit 31 as "not set": a
+//          gamestate of 32+ fragments never completes. setnle -> setnz @0x678B59.
+//   Fix B: loopback queue 16 -> 128 slots (VirtualAlloc'd). The resend-drain of SV_SendClientGameState (loc_62F536)
+//          bursts ~33 fragments at once and the queue drops the oldest. 128 = the fragmenter's own ceiling;
+//          slot 0x4F8 / payload 0x4F0 unchanged.
 //
-//   Fix B — enlarge the loopback packet queue 16 -> 128 slots: SV_SendClientGameState's own
-//     resend-drain (sub_62F500 loc_62F536) flushes ALL pending fragments on each resend, bursting
-//     up to ~33 fragments into the loopback queue at once; the vanilla 16-slot queue drop-oldest
-//     would lose them. 128 = the fragmenter's own ceiling (cmp esi,24600h). Delivery timing stays
-//     vanilla (no flush hook) so the loading cinematic is unaffected.
-//
-//   With both fixes, the gamestate reassembles on the natural vanilla resend-drain.
-//
-//   Queue detail: vanilla loopbacks[2] @ 0x3695368, MAX_LOOPBACK = 16, slot 0x4F8 (payload
-//   MAX_PACKETLEN 0x4F0). N_SLOTS raised to 128.
-//
-//   The static loopbacks[] @ 0x3695368 is referenced ONLY by NET_GetLoopPacket (sub_678F30)
-//   and NET_SendLoopPacket (sub_678FF0). We fully replace both (USE_JUMP detour, no
-//   trampoline) and point them at a VirtualAlloc'd 128-slot buffer -> the vanilla static
-//   array becomes dead and never desyncs.
-//
-//   Both functions are __usercall with ambient registers:
-//     NET_GetLoopPacket  : sock@<edx>, net_message@<edi>, from(stack)        -> eax
-//     NET_SendLoopPacket : length@<eax>, netsrc/data/netadr (stack)          -> void
-//   Naked shims marshal the register args into the cdecl reconstructions.
-//
-//   @modified — faithful to vanilla except the queue depth (16 -> 128) and the relocated
-//   base. Slot/payload geometry (0x4F8 / 0x4F0) is unchanged; we only add slots.
+//   loopbacks[] (0x3695368) is only referenced by NET_GetLoopPacket and NET_SendLoopPacket, both replaced.
+//   Delivery timing stays vanilla: a flush hook would skip the loading cinematic.
 // ==========================================================
 
 #include "StdInc.h"
@@ -66,10 +44,7 @@ namespace LoopbackEngine
 extern "C" int  __cdecl T4M_NET_GetLoopPacket_recon (int sock, char* msg, char* from);
 extern "C" void __cdecl T4M_NET_SendLoopPacket_recon(int length, int netsrc, void* data, int adr10);
 
-// ---------------------------------------------------------------------------
-// NET_GetLoopPacket reconstruction (sub_678F30). Dequeue one packet into net_message.
-// __usercall(edx=sock, edi=net_message, stack=from) -> eax. cdecl body below.
-// ---------------------------------------------------------------------------
+// sub_678F30 NET_GetLoopPacket — usercall(sock@edx, net_message@edi, from@stack) -> eax. Dequeues one packet.
 extern "C" int __cdecl T4M_NET_GetLoopPacket_recon(int sock, char* msg, char* from)
 {
     using namespace LoopbackEngine;
@@ -104,11 +79,8 @@ extern "C" int __cdecl T4M_NET_GetLoopPacket_recon(int sock, char* msg, char* fr
     return 1;
 }
 
-// ---------------------------------------------------------------------------
-// NET_SendLoopPacket reconstruction (sub_678FF0). Enqueue one packet.
-// __usercall(eax=length, stack=netsrc, data, netadr...) -> void. cdecl body below.
-//   adr10 = the netadr dword at vanilla arg_10 (netadr+8); its low word is the loopback sock.
-// ---------------------------------------------------------------------------
+// sub_678FF0 NET_SendLoopPacket — usercall(length@eax, netsrc, data, netadr...) -> void. Enqueues one packet.
+//   adr10 = netadr+8 (vanilla arg_10); its low word is the loopback sock.
 extern "C" void __cdecl T4M_NET_SendLoopPacket_recon(int length, int netsrc, void* data, int adr10)
 {
     using namespace LoopbackEngine;
@@ -165,9 +137,8 @@ static __declspec(naked) void T4M_NET_GetLoopPacket_usercall()
     }
 }
 
-// sub_678FF0: length@<eax>; caller stack [+4]=netsrc, [+8]=data, [+0x14]=netadr+8 (arg_10).
-// Push all needed args FRESH (can't reuse in place — our pushed length would split the
-// original retaddr from the args). Ends 'retn' (caller cleans its own args).
+// sub_678FF0: length@eax, stack [+4] netsrc, [+8] data, [+0x14] netadr+8. Args are pushed again: the pushed length would
+// split the originals from the return address. Caller cleans.
 static __declspec(naked) void T4M_NET_SendLoopPacket_usercall()
 {
     __asm
@@ -182,25 +153,12 @@ static __declspec(naked) void T4M_NET_SendLoopPacket_usercall()
     }
 }
 
-// ---------------------------------------------------------------------------
-// Install. Init-time: setnz completion fix + VirtualAlloc the 128-slot queue + wire both
-// detours. Delivery itself stays vanilla: SV_SendClientGameState's own resend-drain loop
-// (sub_62F500 loc_62F536) already flushes all pending fragments on each resend, so with the
-// setnz fix the gamestate reassembles on the natural resend — no behaviour-changing hook needed
-// (an earlier flush midhook delivered the gamestate at non-vanilla timing and skipped the
-// loading cinematic). If alloc fails, leave vanilla loopback (16) fully intact. NO engine
-// prints here (Sys_RunInit).
-// ---------------------------------------------------------------------------
+// Install. No engine prints here (Sys_RunInit). If the allocation fails, the vanilla 16-slot queue stays.
 void PatchT4MAM_Loopback()
 {
     using namespace LoopbackEngine;
 
-    // --- Fix vanilla Netchan_Process fragment-complete bug (sub_6786A0 loc_678B40 @0x678B58).
-    // The completion loop tests bit i with `test mem,(1<<i)` then `setnle dl` (signed > 0),
-    // which misreads bit 31 (the sign bit) as "not set" -> any gamestate needing >=32 fragments
-    // (last index >=31) NEVER completes reassembly. Vanilla never hit it (<512 models => <32
-    // fragments); our model expansion produces 33-fragment gamestates. setnle(0F 9F) -> setnz(0F 95)
-    // makes it a correct `!= 0` test. Byte-pattern guarded (abort if the exe differs).
+    // --- Fix A: setnle (0F 9F) -> setnz (0F 95) in loc_678B40. Byte-pattern guarded (abort if the exe differs).
     DWORD fragSite = T4M::GetAddress("Netchan_Process_fragComplete_site");  // 0x678B58 (guard) / +1 patched
     if (*(unsigned char*)fragSite       == 0x0F &&
         *(unsigned char*)(fragSite + 1) == 0x9F &&

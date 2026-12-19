@@ -1,5 +1,5 @@
 // mod.arena (coop map list of a mod): vanilla sub_5CF410 reads it into a 0x404-byte stack buffer, refuses
-// files >= 0x400 bytes and never NUL-terminates it. R&D memory/waw-mod-arena-1024-limit.md
+// files >= 0x400 bytes and never NUL-terminates it.
 #include "StdInc.h"
 #include "T4.h"
 #include <vector>

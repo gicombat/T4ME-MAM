@@ -2,15 +2,12 @@
 // T4M project
 //
 // Component: clientdll
-// Purpose: AI limit phase 8.2 - reconstructions detoured so that their accesses to
-//          actor_s::sentientInfo / vis_blockers go through T4M::Actor_SentientInfo /
-//          T4M::Actor_VisBlocker (side table, see PatchT4MAM_ActorSentientInfo.cpp).
-//          CoD4 turret.cpp: turret_think_auto, turret_think_manual, turret_canuse_auto, turret_canuse_manual
-//          T4M change (2026-11-24): an AI gives up / refuses its turret when the enemy is within
-//          150 units instead of 256 (kTurretEnemyRadiusSq; the shared constant dword_8AF4B0 is untouched).
-//          turret_debug (2026-12-06): observation logs of the aim point, target eye and pitch row / pitch cap.
-//
-//          R&D analysis/actor_sentientinfo_sidetable.md
+// Purpose: Reconstructions that reach actor_s::sentientInfo / vis_blockers through the T4M accessors
+//          (PatchT4MAM_ActorSentientInfo.cpp), otherwise 1:1 with vanilla, inlined callees included.
+//          CoD4 turret.cpp.
+//          T4M change: an AI gives up / refuses its turret when the enemy is within 150 units instead of
+//          256 (kTurretEnemyRadiusSq; the shared constant dword_8AF4B0 is untouched).
+//          turret_debug: observation logs of the aim point, target eye and pitch row / pitch cap.
 //
 // Started: 2026-09-19
 // ==========================================================
@@ -95,9 +92,8 @@ namespace
 		return reinterpret_cast<const T4::engine::DObj_s*>(T4::engine::objBuf.get() + static_cast<short>(slot) * sizeof(T4::engine::DObj_s))->numBones;
 	}
 
-	// @new — observation only. Actor_Turret_PostThink (0x4E4190) at `imul edx, 378h`: the AI is settled on its
-	//   turret (>= 1 s, gun inside its arc, no origin/angle error left) and Actor_DoMove hit entity edx.
-	//   Once per AI per mount; the vanilla "capping ...arc" / "detaching ... obstruction" lines follow.
+	// @new — observation only. Actor_Turret_PostThink (0x4E4190) at `imul edx, 378h`: Actor_DoMove of an AI settled on its
+	// turret hit entity edx. Once per AI per mount.
 	void ReportTurretObstruction(const SafetyHookContext& ctx)
 	{
 		static int s_lastEnt = -1;
@@ -249,9 +245,7 @@ namespace
 	}
 }
 
-// @modified — sub_56A280 / CoD4 game/turret.cpp turret_think_auto. 1:1 with vanilla except sentientInfo/vis_blockers go through the T4M accessors
-//   and the enemy radius (kTurretEnemyRadiusSq).
-//   DETOURED — do not call directly.
+// @modified — sub_56A280, CoD4 turret_think_auto, enemy radius kTurretEnemyRadiusSq. DETOURED — do not call directly.
 int T4_Reconstructed::turret_think_auto(gentity_s* self, actor_s* actor)
 {
 	TurretInfo* const ti = self->pTurretInfo;
@@ -473,9 +467,7 @@ notReady:      // loc_56AA9E
 	return 1;
 }
 
-// @modified — sub_56AB00 / CoD4 game/turret.cpp turret_think_manual. 1:1 with vanilla except sentientInfo/vis_blockers go through the T4M accessors
-//   and the enemy radius (kTurretEnemyRadiusSq).
-//   DETOURED — do not call directly. Reached through T4M::turret_think_manual_Wrapper.
+// @modified — sub_56AB00, CoD4 turret_think_manual, enemy radius kTurretEnemyRadiusSq. DETOURED — do not call directly.
 int T4_Reconstructed::turret_think_manual(gentity_s* self, actor_s* actor)
 {
 	TurretInfo* const ti = self->pTurretInfo;
@@ -590,8 +582,8 @@ __declspec(naked) void T4M::turret_think_manual_Wrapper()
 	}
 }
 
-// @modified — sub_56B420 / CoD4 game/turret.cpp turret_canuse_auto. 1:1 with vanilla except sentientInfo/vis_blockers go through the T4M accessors.
-//   DETOURED — do not call directly. Returns a full 0/1 in eax (callers test eax).
+// @modified — sub_56B420, CoD4 turret_canuse_auto. Returns a full 0/1 in eax (callers test eax).
+// DETOURED — do not call directly.
 int T4_Reconstructed::turret_canuse_auto(gentity_s* self, actor_s* actor)
 {
 	TurretInfo* const ti = self->pTurretInfo;
@@ -671,8 +663,7 @@ int T4_Reconstructed::turret_canuse_auto(gentity_s* self, actor_s* actor)
 	return T4::game::turret_SightTrace(start, eyePos, actor->ent->s.number, target->ent->s.number) != 0 ? 1 : 0;
 }
 
-// @modified — sub_56B7A0 / CoD4 game/turret.cpp turret_canuse_manual. 1:1 with vanilla except the enemy radius
-//   (kTurretEnemyRadiusSq). DETOURED — do not call directly. Reached through T4M::turret_canuse_manual_Wrapper.
+// @modified — sub_56B7A0, CoD4 turret_canuse_manual, enemy radius kTurretEnemyRadiusSq. DETOURED — do not call directly.
 int T4_Reconstructed::turret_canuse_manual(gentity_s* self, actor_s* actor)
 {
 	// Inlined Actor_GetTargetSentient.

@@ -5,9 +5,7 @@
 #include <safetyhook.hpp>
 
 
-// =====================================================================
 // Forward decls + raw-access helpers
-// =====================================================================
 
 using pmove_t = ::T4::engine::pmove_s;  // real type (cod/structs.hpp via t4_headers.h) — fields accessed directly
 
@@ -53,7 +51,7 @@ namespace T4M
     void PM_Weapon_LowReady_Start(playerState_s* ps);
     void PM_Weapon_LowReady_End(playerState_s* ps);
 
-    // Phase 2 lowReady helpers (defined in this file, exposed via PatchT4Script.cpp forward decls).
+    // lowReady helpers (defined in this file, used by PatchT4Script.cpp).
     bool TransitionToReadyOrLowReady(playerState_s* ps);
     void EnterLowReadyStart(playerState_s* ps);
     void EnterLowReadyEnd(playerState_s* ps);
@@ -62,9 +60,7 @@ namespace T4M
 
 void PatchT4MAM_WeaponState();
 
-// =====================================================================
-// Field accessors (raw offsets where t4_headers.h doesn't type the field)
-// =====================================================================
+// Field accessors (raw offsets t4_headers.h does not type)
 
 
 static inline WeaponDef* GetWeaponDef(unsigned int idx)
@@ -73,14 +69,9 @@ static inline WeaponDef* GetWeaponDef(unsigned int idx)
 }
 
 
-// =====================================================================
-// Multi-caller / complex-mono helpers — register-preserving shims.
-// All shims save+restore esi/edi/ebx around the vanilla call to honor cdecl.
-// =====================================================================
+// Shims to vanilla helpers. They save esi/edi/ebx around the call to honor cdecl.
 
-// sub_421FF0 — __usercall(esi=ps, [esp+4]=arg_0); returns bool in al. (multi-caller)
-// Vanilla call targets used by the naked shims below — resolved at runtime
-// (variant-aware) in PatchT4MAM_WeaponState(); naked bodies do `call p_X`.
+// sub_421FF0 — usercall(ps@esi, arg_0@stack) -> al. The p_X targets are resolved in PatchT4MAM_WeaponState().
 
 
 static __declspec(naked) char call_IsWeaponInputBlocked(playerState_s* /*ps*/, int /*arg_0*/)
@@ -302,9 +293,7 @@ static __declspec(naked) void call_PM_Weapon_ProcessAttackInput(playerState_s* /
     }
 }
 
-// sub_420530 — fallback shim (not used; real reconstruction below).
-// sub_4225D0 — multi-caller (called from MELEE_END / OFFHAND_END / SPRINT_DROP / BREAKING_DOWN)
-//   __usercall(eax=ps).
+// sub_4225D0 — usercall(ps@eax). Called from MELEE_END / OFFHAND_END / SPRINT_DROP / BREAKING_DOWN.
 static __declspec(naked) void call_PM_Weapon_FinalizeStateExit(playerState_s* /*ps*/)
 {
     __asm 
@@ -448,16 +437,8 @@ static __declspec(naked) void call_PM_Weapon_ReloadFinalize(playerState_s* /*ps*
     }
 }
 
-// External helpers called from chunks/handlers:
-//   sub_406D00 (event lookup), sub_406E70 (event queue), sub_7AA7A8 (rand),
-//   sub_41E5E0 (anim helper), sub_41D440, sub_420500,
-//   sub_419F20, sub_420E70.
-// These are wrapped per call site via inline asm to avoid declaring more shims.
 
-
-// =====================================================================
-// Reconstructed mono-caller helpers (@faithful)
-// =====================================================================
+// Reconstructed helpers (@faithful). Plain cdecl: their only caller is PM_Weapon.
 
 // @faithful — sub_41FF20 (entry 0x0041FF20). __thiscall(ecx=pm).
 //   Sets ps->[+0x10] |= 0x400 if anim cmd state qualifies.
@@ -479,9 +460,7 @@ extern "C" void T4_Reconstructed::PM_Weapon_AnimCmdStateInit(pmove_t* pm)
     ps->weapFlags |= 0x400;
 }
 
-// @faithful — sub_421A30 (entry 0x00421A30). __usercall(edi=pm); returns bool.
-//   Force-fire check for melee/RPG weapons.
-//   Mono-caller from PM_Weapon (our reconstruction) → plain cdecl.
+// @faithful — sub_421A30, usercall(pm@edi) -> bool. Force-fire check for melee / RPG weapons.
 extern "C" char T4_Reconstructed::PM_Weapon_CanForceFire(pmove_t* pm)
 {
     auto* ps = *(playerState_s**)pm;
@@ -521,9 +500,7 @@ extern "C" char T4_Reconstructed::PM_Weapon_CanForceFire(pmove_t* pm)
     return 1;
 }
 
-// @faithful — sub_421940 (entry 0x00421940). __usercall(eax=ps, [esp+4]=pm); returns bool.
-//   Fire-refresh / weapon-time decrement check.
-//   Mono-caller from PM_Weapon → plain cdecl.
+// @faithful — sub_421940, usercall(ps@eax, pm@stack) -> bool. Fire-refresh / weapon-time decrement check.
 extern "C" char T4_Reconstructed::PM_Weapon_FireRefresh(playerState_s* ps, int arg_0)
 {
     int edx_state = ps->weapFlags & 2;
@@ -605,9 +582,7 @@ extern "C" char T4_Reconstructed::PM_Weapon_FireRefresh(playerState_s* ps, int a
     return 1;
 }
 
-// @faithful — sub_421A80 (entry 0x00421A80). __usercall(esi=pm).
-//   If weapon supports detonation AND state is non-busy, transition to DETONATING.
-//   Mono-caller from PM_Weapon → plain cdecl.
+// @faithful — sub_421A80, usercall(pm@esi). To DETONATING when the weapon supports it and the state is not busy.
 extern "C" void T4_Reconstructed::PM_Weapon_DetonateCheck(pmove_t* pm)
 {
     auto* ps = *(playerState_s**)pm;
@@ -625,9 +600,7 @@ extern "C" void T4_Reconstructed::PM_Weapon_DetonateCheck(pmove_t* pm)
         return;
 
     int state = ps->weaponstate;
-    // bail list (states that block transition to DETONATING):
-    //   0x16, 7, 9, 0xB, 0xA, 8, 5, 6, 0xD, 0xE, 0xF, 1, 2, 3, 4
-    //   AND any state in [0x10, 0x15]
+    // States that block the transition: 1..0xB and 0xD..0x16.
     if (state == 0x16 || state == 7 || state == 9 || state == 0xB ||
         state == 0xA  || state == 8 || state == 5 || state == 6 ||
         state == 0xD  || state == 0xE || state == 0xF ||
@@ -661,10 +634,8 @@ extern "C" void T4_Reconstructed::PM_Weapon_DetonateCheck(pmove_t* pm)
     }
 }
 
-// @faithful — sub_421B40 (entry 0x00421B40). __usercall(edi=pm).
-//   Bridges from OFFHAND_PREPARE to OFFHAND_END (via shared chunk @ 0x421630)
-//   or finalizes auto-fire chain.
-//   Mono-caller from PM_Weapon → plain cdecl.
+// @faithful — sub_421B40, usercall(pm@edi). OFFHAND_PREPARE -> OFFHAND_END (shared chunk 0x421630), or finalizes the
+// auto-fire chain.
 extern "C" void T4_Reconstructed::PM_Weapon_OffhandStateBridge(pmove_t* pm)
 {
     auto* ps = *(playerState_s**)pm;
@@ -798,9 +769,7 @@ extern "C" char T4_Reconstructed::PM_Weapon_DefaultGate(pmove_t* pm, int arg_0)
     return 0;
 }
 
-// @faithful — sub_421110 (entry 0x00421110). __thiscall(ecx=pm, [esp+4]=arg_0).
-//   Anim sync cleanup after sub_41FED0 returned false.
-//   Mono-caller from PM_Weapon → plain cdecl.
+// @faithful — sub_421110, thiscall(pm@ecx, arg_0@stack). Anim sync cleanup after sub_41FED0 returned false.
 extern "C" void T4_Reconstructed::PM_Weapon_AnimSyncCleanup(pmove_t* pm, int arg_0)
 {
     auto* ps = *(playerState_s**)pm;
@@ -884,9 +853,7 @@ extern "C" void T4_Reconstructed::PM_Weapon_AnimSyncCleanup(pmove_t* pm, int arg
     }
 }
 
-// @faithful — sub_421BC0 (entry 0x00421BC0). __usercall(eax=ps, [esp+arg_0]).
-//   DETONATING handler: queue notify or reset weapon state.
-//   Mono-caller from PM_Weapon → plain cdecl.
+// @faithful — sub_421BC0, usercall(ps@eax, arg_0@stack). DETONATING: queue notify or reset the weapon state.
 extern "C" void T4_Reconstructed::PM_Weapon_DetonateTransition(playerState_s* ps, int arg_0)
 {
     if (arg_0 == 0 || ps->weapon == 0) 
@@ -918,11 +885,8 @@ extern "C" void T4_Reconstructed::PM_Weapon_DetonateTransition(playerState_s* ps
 }
 
 
-// =====================================================================
-// Reconstructed reload handlers — sub_41F630 (RELOAD_START) and
-// sub_41F780 (RELOADING). Both cdecl(pm, callValidation). They share the
-// chunk @ 0x0041E940 (call_PM_Weapon_ReloadFinalize) for the "fast-reload" branch.
-// =====================================================================
+// Reload handlers: sub_41F630 (RELOAD_START) and sub_41F780 (RELOADING), both cdecl(pm, callValidation). They share the
+// "fast-reload" chunk 0x0041E940 (call_PM_Weapon_ReloadFinalize).
 
 // @faithful — sub_41F630 (entry 0x0041F630). RELOAD_START / RELOAD_START_INTERUPT.
 extern "C" void T4_Reconstructed::PM_Weapon_ReloadStart(pmove_t* pm, int callValidation)
@@ -1078,12 +1042,8 @@ extern "C" void T4_Reconstructed::PM_Weapon_Reloading(pmove_t* pm, int callValid
 }
 
 
-// =====================================================================
-// Reconstructed chunks (@faithful)
-// Each chunk is reachable only from PM_Weapon's switch via tail-call from
-// the dispatch label. The dispatch label sets up a register (eax = ps, or
-// eax/ecx = pm); we receive the value as a normal cdecl arg.
-// =====================================================================
+// Reconstructed chunks (@faithful), reached by tail-call from PM_Weapon's switch. The register set by the dispatch label
+// (ps or pm) is a plain cdecl arg here.
 
 // @faithful — chunk @ 0x00420CE0 — MELEE_FIRE → MELEE_END transition.
 extern "C" void T4_Reconstructed::PM_Weapon_Tick_MeleeFire(playerState_s* ps)
@@ -1392,11 +1352,7 @@ extern "C" void T4_Reconstructed::PM_Weapon_Tick_SwimOut(playerState_s* ps)
     ps->weapAnim = ((~v) & 0x200) | 0xB;
 }
 
-// =====================================================================
-// T4M lowReady helpers (BO1-style stance)
-// Bit `eFlags & 0x400` = persistent intent ("user wants low-ready").
-// Decoupled from blocking: the actual block is via weaponstate dispatch.
-// =====================================================================
+// T4M lowReady (BO1-style stance). `eFlags & 0x400` = persistent intent; the blocking itself is the weaponstate.
 
 void T4M::EnterLowReadyStart(playerState_s* ps)
 {
@@ -1424,9 +1380,7 @@ void T4M::EnterLowReadyEnd(playerState_s* ps)
     }
 }
 
-// Exit-point helper: observes intent bit. Returns true if transitioned to LOWREADY_START
-// (caller should early-return to skip the vanilla READY post-processing).
-// Returns false if intent bit not set; caller proceeds with vanilla READY transition.
+// True if the intent bit moved the weapon to LOWREADY_START: the caller returns early, else vanilla READY transition.
 bool T4M::TransitionToReadyOrLowReady(playerState_s* ps)
 {
     if ((ps->eFlags & 0x400) == 0) 
@@ -1436,14 +1390,8 @@ bool T4M::TransitionToReadyOrLowReady(playerState_s* ps)
     return true;
 }
 
-// Called from GScr_SetLowReady (script intent change).
-// Force immediate transition for ALL non-LowReady states. Rationale: the
-// SECTION 0 prologue catch only fires when PM_Weapon detour intercepts the
-// right ps. In SP/zombies the rendering scratch ps (dword_351DF50) gets
-// copied from cg.snap.ps each frame; if the server's ps doesn't transition,
-// the scratch is repeatedly reset to READY. By writing weaponstate directly
-// on the server-side ps in setLowReady, the snap reflects LOWREADY_START
-// immediately and the cycle is broken.
+// Called from GScr_SetLowReady. Writes weaponstate on the server-side ps, whatever the state: the rendering ps is copied
+// from cg.snap.ps every frame and would otherwise fall back to READY.
 void T4M::SetLowReadyIntent(playerState_s* ps, bool enable)
 {
     if (enable) 
@@ -1467,9 +1415,7 @@ void T4M::SetLowReadyIntent(playerState_s* ps, bool enable)
     }
 }
 
-// =====================================================================
-// LOWREADY state tick handlers — dispatched from PM_Weapon main switch.
-// =====================================================================
+// LOWREADY state ticks, dispatched from PM_Weapon's main switch.
 
 // State LOWREADY_START tick — fires when iLowReadyInTime timer expires.
 // Vanilla pattern (cf. SprintRaise): set next state + reset timer + vm-anim-state.
@@ -1486,9 +1432,7 @@ void T4M::PM_Weapon_LowReady_Start(playerState_s* ps)
     }
 }
 
-// State LOWREADY_END tick — fires when iLowReadyOutTime timer expires.
-// If intent re-set during END: jump back to START (avoid stale READY).
-// Else: full exit to READY.
+// LOWREADY_END tick, iLowReadyOutTime elapsed: back to START if the intent was set again, else READY.
 void T4M::PM_Weapon_LowReady_End(playerState_s* ps)
 {
     if ((ps->eFlags & 0x400) != 0) 
@@ -1520,9 +1464,7 @@ extern "C" void T4_Reconstructed::PM_Weapon_Tick_SprintRaise(playerState_s* ps)
     ps->weapAnim = ((~v) & 0x200) | 0x18;
 }
 
-// =====================================================================
-// Shared chunks — kept as register-preserving stubs (vanilla call).
-// =====================================================================
+// Shared chunks — register-preserving stubs to vanilla.
 
 extern "C" __declspec(naked) void T4_Reconstructed::PM_Weapon_Tick_OffhandInit_Stub(playerState_s* /*ps*/)
 {
@@ -1557,9 +1499,7 @@ extern "C" __declspec(naked) void T4_Reconstructed::PM_Weapon_Tick_Offhand_Stub(
 }
 
 
-// =====================================================================
-// Main reconstruction — sub_422160 (PM_Weapon)  @modified
-// =====================================================================
+// @modified — sub_422160 PM_Weapon
 
 extern "C" void T4_Reconstructed::PM_Weapon(pmove_t* pm, int callValidation)
 {
@@ -1572,14 +1512,8 @@ extern "C" void T4_Reconstructed::PM_Weapon(pmove_t* pm, int callValidation)
         return;
     }
 
-    // T4M: block ADS + grenades while lowReady intent is set. Mapping confirmed:
-    //   BUTTON_ADS              = 0x00000800 (bit 11)
-    //   BUTTON_TOGGLEADS_THROW  = 0x00080000 (bit 19) — combo ADS+throw bind
-    //   BUTTON_FRAG             = 0x00004000 (bit 14) — frag grenade
-    //   BUTTON_OFFHAND_SMOKE    = 0x00008000 (bit 15) — smoke / special grenade
-    //   BUTTON_OFFHAND_THROW    = 0x00400000 (bit 22) — release of charged offhand
-    //   (BUTTON_MELEE = 0x4 KEPT — melee remains usable in lowReady)
-    //   (BUTTON_ATTACK = 0x1 KEPT — fire/click left intact, blocking handled by state machine)
+    // T4M: no ADS nor grenades while lowReady is set. Melee stays usable, fire is blocked by the state machine.
+    //   ADS 0x800, TOGGLEADS_THROW 0x80000, FRAG 0x4000, OFFHAND_SMOKE 0x8000, OFFHAND_THROW 0x400000
     if ((ps->eFlags & 0x400) != 0)
     {
         const int kClearMask = 0x800 | 0x4000 | 0x8000 | 0x80000 | 0x400000;
@@ -1850,10 +1784,7 @@ dispatch_setup:
         case T4::engine::WEAPON_RECHAMBERING:
         case T4::engine::WEAPON_READY:
         default:
-            // def_422367 — fire input dispatch.
-            // Vanilla uses ebx (= animSync after the SECTION 4 overwrite) as arg_0 here,
-            // NOT callValidation. ebx was reassigned to call_PM_Weapon_AnimCmdState_Resync's
-            // return value just before this dispatch.
+            // def_422367 — fire input dispatch. arg_0 is ebx = the result of call_PM_Weapon_AnimCmdState_Resync, not callValidation.
             if (ps->weapon == 0) 
                 return;
 
@@ -1881,10 +1812,7 @@ dispatch_setup:
 }
 
 
-// =====================================================================
-// __usercall → __cdecl wrapper for sub_422160 detour.
-// Vanilla convention: eax = pmove_t*, [esp+4] = arg_0.
-// =====================================================================
+// @wrapper — sub_422160 PM_Weapon, usercall(pmove_t*@eax, arg_0@stack).
 
 __declspec(naked) void T4M::PM_Weapon_Wrapper()
 {
@@ -1899,16 +1827,8 @@ __declspec(naked) void T4M::PM_Weapon_Wrapper()
 }
 
 
-// =====================================================================
-// === Viewmodel pose reconstructions (translation + rotation) =========
-// =====================================================================
-// Reconstruction of sub_465FF0 (CG_ApplyViewmodelMoveOfs) and
-// sub_4664E0 (CG_ApplyViewmodelRotOfs). Each adds a LOWREADY pull branch
-// parallel to the SPRINT pull, using existing WeaponDef fields.
-// All other behavior is replicated byte-for-byte from vanilla.
-// See analysis/sub_465FF0_RE.md and analysis/sub_4664E0_RE.md.
-// Merged 2026-05-06: was PatchT4MAM_ViewmodelMove + PatchT4MAM_ViewmodelRot.
-// =====================================================================
+// Viewmodel pose: sub_465FF0 CG_ApplyViewmodelMoveOfs and sub_4664E0 CG_ApplyViewmodelRotOfs, as vanilla except a
+// LOWREADY pull branch next to the SPRINT one.
 
 namespace T4_Reconstructed
 {
@@ -1939,18 +1859,14 @@ static inline int   CgI(const void* cg, ptrdiff_t o) { return *(const int  *)((c
 static inline float CgF(const void* cg, ptrdiff_t o) { return *(const float*)((const char*)cg + o); }
 static inline int   WdI(const WeaponDef* w, ptrdiff_t o) { return *(const int*)((const char*)w + o); }
 
-// =====================================================================
-// CG_ApplyViewmodelMoveOfs — reconstruction of sub_465FF0 (translation)
-// =====================================================================
-//
-// Quirks preserved byte-for-byte:
-//   - STAND fall-through: shared addss with PRONE for cg_gun_minspeed
-//   - Re-read of stanceBits at the duck-test (eax was clobbered)
-//   - No saturate-lower of t (t<0 not clamped — vanilla doesn't either)
-//   - clamp-to-zero via `xmm0 = -0.0f - minSpeed; if (xmm0 < 0) keep else minSpeed=0`
-//   - sprint asymmetric raise/drop formulas (kept identical)
+// CG_ApplyViewmodelMoveOfs — sub_465FF0 (translation). Vanilla quirks kept:
+//   - STAND falls through to the addss shared with PRONE for cg_gun_minspeed
+//   - stanceBits re-read at the duck test
+//   - t < 0 not clamped
+//   - clamp to zero via `xmm0 = -0.0f - minSpeed; if (xmm0 < 0) keep else minSpeed=0`
+//   - asymmetric sprint raise / drop formulas
 //   - epsilon-negative force-clamp magnitude during smoothing
-//   - ADS >= 0.5 path: NO write to outOfs (not even zero)
+//   - ADS >= 0.5: outOfs not written at all
 extern "C" void T4_Reconstructed::CG_ApplyViewmodelMoveOfs(void* cg, float* outOfs)
 {
     int weaponIdx = (CgI(cg, 0xAACA8) & 0x02)
@@ -2172,19 +2088,14 @@ extern "C" void T4_Reconstructed::CG_ApplyViewmodelMoveOfs(void* cg, float* outO
     }
 }
 
-// =====================================================================
-// CG_ApplyViewmodelRotOfs — reconstruction of sub_4664E0 (rotation)
-// =====================================================================
-//
-// Quirks preserved byte-for-byte:
-//   - cg arrives in ECX (not EDX as sub_465FF0). Handled by wrapper.
-//   - Saturate-LOWER of t at 0 (sub_465FF0 doesn't have this)
-//   - No -minSpeed clamp (vs sub_465FF0)
-//   - No weapon-type-specific additif (no 0x28/0x0B branches)
-//   - ADS PRÉ-smoothing scale: smTarget *= (1 - ads) if ads != 0
-//   - smBuf at cg+0xAD048 (rotation buffer, distinct from translation +0xAD03C)
-//   - Rates inverted vs sub_465FF0: ==11.0 → fPosProneRotRate, !=11.0 → fPosRotRate
-//   - Sprint pull: target = sprintRot * t_sprint (NO add of cg_gun_rot_*)
+// CG_ApplyViewmodelRotOfs — sub_4664E0 (rotation). Differences with sub_465FF0, as in vanilla:
+//   - cg arrives in ecx, not edx (see the wrapper)
+//   - t is clamped at 0, minSpeed is not
+//   - no weapon-type term (no 0x28 / 0x0B branches)
+//   - ADS scale before smoothing: smTarget *= (1 - ads) if ads != 0
+//   - smoothing buffer at cg+0xAD048 (translation: +0xAD03C)
+//   - rates inverted: ==11.0 → fPosProneRotRate, !=11.0 → fPosRotRate
+//   - sprint target = sprintRot * t_sprint (cg_gun_rot_* not added)
 extern "C" void T4_Reconstructed::CG_ApplyViewmodelRotOfs(void* cg, float* outRot)
 {
     int weaponIdx = (CgI(cg, 0xAACA8) & 0x02)
@@ -2398,10 +2309,7 @@ extern "C" void T4_Reconstructed::CG_ApplyViewmodelRotOfs(void* cg, float* outRo
     }
 }
 
-// === Naked wrappers ===
-//
-// Move : __usercall(edx=cg, [esp+0]=outOfs) → cdecl. Vanilla preserves edx
-// implicitly; we preserve explicitly to be safe (caller may rely on it).
+// Wrappers. Move: usercall(cg@edx, outOfs@stack); edx is preserved, as in vanilla.
 __declspec(naked) void T4M::CG_ApplyViewmodelMoveOfs_Wrapper()
 {
     __asm 
@@ -2448,20 +2356,9 @@ __declspec(naked) void T4M::CG_ApplyViewmodelRotOfs_Wrapper()
     }
 }
 
-// =====================================================================
-// PM_CheckAds entry hook (sub_41DD10) — block ADS while lowReady intent is set.
-// =====================================================================
-// Convention: __usercall(edi=pmove_t* pm, eax=pml_t* pml).
-// Vanilla flow: pre-clears [ps+0xC] &= ~0x10 at entry, then sets it back to
-// |= 0x10 (or |= 0x210) if all ADS conditions are met. To block ADS we fake
-// "ADS not held" by clearing the relevant bits in pmove_t before vanilla reads
-// them — the pre-clear remains, the conditions fail, [ps+0xC] stays cleared.
-//
-// Bits cleared in pm-side:
-//   pm+0x08 (cmd.buttons)    & ~0x800 — current frame ADS button
-//   pm+0x40 (oldcmd.buttons) & ~0x800 — previous frame mirror used for edge-detect
-// And pre-emptively in ps-side:
-//   ps+0x0C & ~0x210 — ADS-allowed flags (the values vanilla writes when ADS allowed).
+// PM_CheckAds entry hook (sub_41DD10), usercall(pm@edi, pml@eax): no ADS while lowReady is set. Vanilla clears
+// ps+0x0C & 0x10, then sets it again when ADS is allowed: the ADS button is cleared first in cmd and oldcmd (pm+0x08 /
+// pm+0x40, 0x800), and the ADS flags in ps (ps+0x0C, 0x210).
 
 static void InstallPmCheckAdsHook()
 {
@@ -2479,10 +2376,6 @@ static void InstallPmCheckAdsHook()
             *(int*)((char*)ps + 0x0C)        &= ~0x210;   // ADS-allowed result bits
         });
 }
-
-// =====================================================================
-// Installer — PM_Weapon + viewmodel pose detours + PM_CheckAds hook.
-// =====================================================================
 
 void PatchT4MAM_WeaponState()
 {

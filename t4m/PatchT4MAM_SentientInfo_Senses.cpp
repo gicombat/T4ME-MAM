@@ -2,14 +2,9 @@
 // T4M project
 //
 // Component: clientdll
-// Purpose: AI limit phase 8.2 - reconstructions detoured so that their accesses to
-//          actor_s::sentientInfo / vis_blockers go through T4M::Actor_SentientInfo /
-//          T4M::Actor_VisBlocker (side table, see PatchT4MAM_ActorSentientInfo.cpp).
-//          CoD4 actor_senses.cpp / actor_orientation.cpp: Actor_GetAnglesToLikelyEnemyPath, Actor_CanSeeEntityEx,
-//          Actor_CanSeeSentient, Actor_CanSeeEnemyExtended, Actor_KnowAboutEnemy, Actor_UpdateSight,
-//          Actor_UpdateLastKnownPos, Actor_UpdateLastEnemySightPos
-//
-//          R&D analysis/actor_sentientinfo_sidetable.md
+// Purpose: Reconstructions that reach actor_s::sentientInfo / vis_blockers through the T4M accessors
+//          (PatchT4MAM_ActorSentientInfo.cpp), otherwise 1:1 with vanilla, inlined callees included.
+//          CoD4 actor_senses.cpp / actor_orientation.cpp.
 //
 // Started: 2026-09-19
 // ==========================================================
@@ -72,16 +67,8 @@ namespace
 	static_assert(sizeof(sentient_sort_t) == 8, "qsort element size is 8 in vanilla");
 }
 
-// ==========================================================
-// sub_4D5690
-// ==========================================================
-
-// @modified — sub_4D5690 / CoD4 game/actor_orientation.cpp Actor_GetAnglesToLikelyEnemyPath.
-//   1:1 with vanilla except sentientInfo goes through the T4M accessor, and the inlined
-//   Sentient_FirstSentient/NextSentient walk (vanilla: 6x-unrolled, 36 sentients) runs to
-//   NEW_MAX_SENTIENTS like the patched out-of-line iterators (aiCap_SentientIter_*).
-//   stdcall(self), retn 4, bool in al.
-//   DETOURED — do not call directly.
+// @modified — sub_4D5690, CoD4 Actor_GetAnglesToLikelyEnemyPath. The inlined sentient walk runs to NEW_MAX_SENTIENTS
+// (vanilla 36). stdcall(self), retn 4, bool in al. DETOURED — do not call directly.
 bool __stdcall T4_Reconstructed::Actor_GetAnglesToLikelyEnemyPath(actor_s* self)
 {
 	sentient_s* sentient = self->sentient;
@@ -185,14 +172,8 @@ bool __stdcall T4_Reconstructed::Actor_GetAnglesToLikelyEnemyPath(actor_s* self)
 	return true;
 }
 
-// ==========================================================
-// sub_4DF440
-// ==========================================================
-
-// @modified — sub_4DF440 / CoD4 game/actor_senses.cpp Actor_CanSeeEntityEx.
-//   1:1 with vanilla except sentientInfo goes through the T4M accessor (2 sites).
-//   stdcall(self, ent, fovDot, fMaxDistSqrd), retn 10h, bool in al.
-//   DETOURED — do not call directly.
+// @modified — sub_4DF440, CoD4 Actor_CanSeeEntityEx. stdcall(self, ent, fovDot, fMaxDistSqrd), retn 10h, bool in al.
+// DETOURED — do not call directly.
 bool __stdcall T4_Reconstructed::Actor_CanSeeEntityEx(actor_s* self, gentity_s* ent, float fovDot, float fMaxDistSqrd)
 {
 	float vViewPos[3];
@@ -308,14 +289,7 @@ bool __stdcall T4_Reconstructed::Actor_CanSeeEntityEx(actor_s* self, gentity_s* 
 	return true;
 }
 
-// ==========================================================
-// sub_4DF800
-// ==========================================================
-
-// @modified — sub_4DF800 / CoD4 game/actor_senses.cpp Actor_CanSeeSentient.
-//   1:1 with vanilla except sentientInfo goes through the T4M accessor.
-//   Reached through T4M::Actor_CanSeeSentient_Wrapper.
-//   DETOURED — do not call directly.
+// @modified — sub_4DF800, CoD4 Actor_CanSeeSentient. DETOURED — do not call directly.
 bool T4_Reconstructed::Actor_CanSeeSentient(actor_s* self, sentient_s* sentient, int iMaxLatency)
 {
 	sentient_info_t* info = T4M::Actor_SentientInfo(self, SentientIndex(sentient));   // @modified
@@ -343,15 +317,8 @@ __declspec(naked) void T4M::Actor_CanSeeSentient_Wrapper()
 	}
 }
 
-// ==========================================================
-// sub_4DF930
-// ==========================================================
-
-// @modified — sub_4DF930 / CoD4 game/actor_senses.cpp Actor_CanSeeEnemyExtended, with
-//   useClaimedNode folded to 1 by the compiler (single caller, sub_4C7EB0).
-//   1:1 with vanilla except sentientInfo goes through the T4M accessor.
-//   Reached through T4M::Actor_CanSeeEnemyExtended_Wrapper.
-//   DETOURED — do not call directly.
+// @modified — sub_4DF930, CoD4 Actor_CanSeeEnemyExtended with useClaimedNode folded to 1 (single caller, sub_4C7EB0).
+// DETOURED — do not call directly.
 bool T4_Reconstructed::Actor_CanSeeEnemyExtended(actor_s* self)
 {
 	const unsigned short targetNum = self->sentient->targetEnt.number;
@@ -385,14 +352,7 @@ __declspec(naked) void T4M::Actor_CanSeeEnemyExtended_Wrapper()
 	}
 }
 
-// ==========================================================
-// sub_4DF9D0
-// ==========================================================
-
-// @modified — sub_4DF9D0 / CoD4 game/actor_senses.cpp Actor_KnowAboutEnemy.
-//   1:1 with vanilla except sentientInfo goes through the T4M accessor.
-//   Reached through T4M::Actor_KnowAboutEnemy_Wrapper.
-//   DETOURED — do not call directly.
+// @modified — sub_4DF9D0, CoD4 Actor_KnowAboutEnemy. DETOURED — do not call directly.
 bool T4_Reconstructed::Actor_KnowAboutEnemy(actor_s* self, int hadPath)
 {
 	const unsigned short targetNum = self->sentient->targetEnt.number;
@@ -427,16 +387,8 @@ __declspec(naked) void T4M::Actor_KnowAboutEnemy_Wrapper()
 	}
 }
 
-// ==========================================================
-// sub_4DFC30
-// ==========================================================
-
-// @modified — sub_4DFC30 / CoD4 game/actor_senses.cpp Actor_UpdateSight.
-//   1:1 with vanilla except sentientInfo goes through the T4M accessor, and the
-//   check[] stack array holds NEW_MAX_SENTIENTS entries: vanilla's is 36 x 8 bytes
-//   and the (patched) team iterator can now yield up to 67 candidates.
-//   stdcall(self), retn 4.
-//   DETOURED — do not call directly.
+// @modified — sub_4DFC30, CoD4 Actor_UpdateSight. check[] holds NEW_MAX_SENTIENTS entries (vanilla 36; the patched team
+// iterator can yield up to 67). stdcall(self), retn 4. DETOURED — do not call directly.
 void __stdcall T4_Reconstructed::Actor_UpdateSight(actor_s* self)
 {
 	sentient_sort_t check[NEW_MAX_SENTIENTS];   // @modified: vanilla [36]
@@ -509,15 +461,7 @@ void __stdcall T4_Reconstructed::Actor_UpdateSight(actor_s* self)
 	}
 }
 
-// ==========================================================
-// sub_4DFE10
-// ==========================================================
-
-// @modified — sub_4DFE10 / CoD4 game/actor_senses.cpp Actor_UpdateLastKnownPos.
-//   1:1 with vanilla except sentientInfo goes through the T4M accessor.
-//   Sentient_GetOrigin inlined as other->ent->r.currentOrigin.
-//   Reached through T4M::Actor_UpdateLastKnownPos_Wrapper.
-//   DETOURED — do not call directly.
+// @modified — sub_4DFE10, CoD4 Actor_UpdateLastKnownPos. DETOURED — do not call directly.
 void T4_Reconstructed::Actor_UpdateLastKnownPos(actor_s* self, sentient_s* other)
 {
 	sentient_info_t* info = T4M::Actor_SentientInfo(self, SentientIndex(other));   // @modified
@@ -542,14 +486,7 @@ __declspec(naked) void T4M::Actor_UpdateLastKnownPos_Wrapper()
 	}
 }
 
-// ==========================================================
-// sub_4DFE70
-// ==========================================================
-
-// @modified — sub_4DFE70 / CoD4 game/actor_senses.cpp Actor_UpdateLastEnemySightPos.
-//   1:1 with vanilla except sentientInfo goes through the T4M accessor.
-//   Reached through T4M::Actor_UpdateLastEnemySightPos_Wrapper.
-//   DETOURED — do not call directly.
+// @modified — sub_4DFE70, CoD4 Actor_UpdateLastEnemySightPos. DETOURED — do not call directly.
 void T4_Reconstructed::Actor_UpdateLastEnemySightPos(actor_s* self)
 {
 	const unsigned short targetNum = self->sentient->targetEnt.number;

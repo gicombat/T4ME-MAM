@@ -155,10 +155,8 @@ dvar_t* T4::dvar::Dvar_RegisterFloat(const char* dvarName, float defaultValue, f
 	return retv;
 }
 
-// @wrapper — asm usercall to sub_5EF040. Vanilla is usercall(x@<xmm0>, name@<edi>,
-// y, z, w, flags, description) with caller cleanup of 0x14. Registers a DVAR_TYPE_VEC4
-// (type tag 4) with domain [0.0, 1.0] — same entry point the engine uses for
-// friendlyNameFontColor / hostileNameFontColor.
+// @wrapper — sub_5EF040, usercall(x@xmm0, name@edi, y, z, w, flags, description); caller cleans 0x14. DVAR_TYPE_VEC4,
+// domain [0.0, 1.0].
 dvar_t* T4::dvar::Dvar_RegisterVec4(const char* dvarName, float x, float y, float z, float w, int flags, const char* description)
 {
 	DWORD func = T4M::GetAddress("Dvar_RegisterVec4");
@@ -279,7 +277,7 @@ uintptr_t __declspec(naked) Dvar_RegisterInt_asm(int default_value, const char* 
 	}
 }*/
 
-// @wrapper — asm usercall vers sub_5EEEA0
+// @wrapper — asm usercall to sub_5EEEA0
 dvar_t* T4::dvar::Dvar_RegisterInt(int default_value, const char* name, int mina, int max, int flags, const char* description)
 {
 	//return (dvar_t*)Dvar_RegisterInt_asm(default_value, name, min, max, flags, description);
@@ -309,7 +307,7 @@ dvar_t* T4::dvar::Dvar_RegisterInt(int default_value, const char* name, int mina
 }
 
 //int __usercall CBuf_AddText@<eax>(int a1@<eax>, int a2@<ecx>), a1 = text, a2 = localClientNum
-// @wrapper — asm usercall vers sub_594200
+// @wrapper — asm usercall to sub_594200
 void T4::engine::Cbuf_AddText(const char* text, int localClientNum)
 {
 	DWORD func = T4M::GetAddress("Cbuf_Add");
@@ -342,7 +340,7 @@ void T4::engine::Com_sprintf(char* dest, int nBytes, const char* fmt, DWORD val)
 	}
 }
 
-// @wrapper — asm usercall vers sub_439160
+// @wrapper — asm usercall to sub_439160
 double T4::game::CG_CornerDebugPrint(const char* text, float x, float y, float label_width, char* label, float* color)
 {
 	DWORD func = T4M::GetAddress("CG_CornerDebugPrint");
@@ -481,10 +479,7 @@ void __cdecl T4M::DB_ListAssetPool(XAssetType type, bool count_only)
 		}
 	}
 	v7 = T4M::DB_GetXAssetTypeName(type);
-	// assetPoolCount counts pool ENTRIES: a name overridden by a mod zone is
-	// counted once per version. Split the two out — otherwise the total looks
-	// like a unique-asset count and contradicts renderer-side counters such as
-	// rgp.materialCount (see `listassetcaps`).
+	// Counts pool entries: a name overridden by a mod zone counts once per version, hence the split.
 	T4::engine::Com_Printf(16, "[T4M] Total of %d entries in %s pool (%d unique + %d overrides), max %d, size %d\n",
 		assetPoolCount, v7, assetPoolCount - overrideCount, overrideCount, T4::g_poolSize[type], assetPoolSize);
 }
@@ -561,12 +556,12 @@ void T4M::FS_BuildZonePath(char* dst, int mode, const char* mapName)
 
 	switch (mode)
 	{
-	case 0: // zone stock du jeu
+	case 0: // stock game zone
 		_snprintf(dst, 256, "%s\\zone\\%s\\%s.ff", binaryPath, *T4::language_system, mapName);
 		dst[255] = '\0';
 		break;
 
-	case 1: // zone dans le dossier fs_game (mod)
+	case 1: // zone in the fs_game folder (mod)
 		_snprintf(dst, 256, "%s\\%s\\%s.ff", (*T4::fs_localAppData)->current.string, (*T4::fs_game)->current.string, mapName);
 		dst[255] = '\0';
 		break;
@@ -577,7 +572,7 @@ void T4M::FS_BuildZonePath(char* dst, int mode, const char* mapName)
 		const char* loadSuffix = strstr(mapName, "_load");
 		if (loadSuffix)
 		{
-			size_t n = (size_t)(loadSuffix - mapName);     // caractères avant "_load"
+			size_t n = (size_t)(loadSuffix - mapName);     // characters before "_load"
 			strncpy(parent, mapName, n);
 			parent[n] = '\0';
 		}
@@ -592,7 +587,7 @@ void T4M::FS_BuildZonePath(char* dst, int mode, const char* mapName)
 	}
 
 	default:
-		// mode ≥ 3 : ne touche pas dst (comportement vanilla)
+		// mode ≥ 3: dst untouched (as vanilla)
 		break;
 	}
 }
@@ -617,13 +612,7 @@ bool T4M::FS_ZoneFileExists(const char* mapName, int mode)
 	return true;
 }
 
-// ═══════════════════════════════════════════════════════════════════════════════
-// Pure C++ reconstructions of vanilla functions with non-standard conventions.
-//
-// These replace the register-based vanilla calls with C++ versions that
-// compile using MSVC's standard conventions. Avoids silent bugs like the
-// sub_48D020 freeze (see sleep_infini_T4M::DB_Load.md).
-// ═══════════════════════════════════════════════════════════════════════════════
+// ── C++ reconstructions of vanilla functions with register arguments ─────────
 
 // @faithful — sub_5F69E0
 // T4M::Q_stricmpn: case-insensitive n-char string compare.
@@ -651,18 +640,11 @@ int T4M::Q_stricmpn(const char* s1, const char* s2, int maxLen)
 	return 0;
 }
 
-// @modified — the DB reader/writer lock is now REENTRANT for the writer owner.
-// The count-based reconstruction dead-locks when one thread holds the writer and
-// then, nested, takes the reader (e.g. a load/unload section that resolves an asset
-// via DB_FindXAssetHeader): the reader spins on g_dbWriterCount that the SAME thread
-// never releases. Tracking the writer-owning thread lets a nested reader on that
-// thread pass through — reading inside your own exclusive section is safe. Inert for
-// code that never nests reader-in-writer.
+// @modified — DB reader/writer lock, reentrant for the writer's thread: a nested DB_FindXAssetHeader under the writer
+// lock would otherwise spin forever on g_dbWriterCount.
 static volatile DWORD s_dbWriterOwnerTid = 0;
 
-// @faithful — sub_48D020
-// T4M::DB_WriterAcquire: waits until readerCount == 0, then increments
-// writerCount to 1 (exclusive lock).
+// @faithful — sub_48D020. Waits until readerCount == 0, then takes the writer lock.
 void T4M::DB_WriterAcquire()
 {
 	for (;;)
@@ -711,22 +693,8 @@ void T4M::DB_ReaderRelease()
 	InterlockedDecrement((LONG*)(int*)T4::g_dbReaderCount);
 }
 
-// =====================================================================
-// T4M::DB_EnumAssetPool — full C++ reconstruction of sub_48D560
-// @faithful — sub_48D560
-//
-//   Acquires the reader lock, walks every one of the 0x8000 hash
-//   buckets, and calls callback(entry->asset.header.data, pType) for
-//   each entry whose type matches.  When followOverrides != 0, the
-//   nextOverride chain of each matching entry is also walked.
-//   Releases the reader lock on exit.
-//
-//   Signature (__cdecl, derived from ASM):
-//     sub_48D560(int type,
-//                void (__cdecl* callback)(void*, int*),
-//                int* pType,
-//                int  followOverrides)   ; arg_C — byte in vanilla
-// =====================================================================
+// @faithful — sub_48D560. callback(header, pType) for each entry of a type, under the reader lock; its nextOverride
+// chain too when followOverrides != 0 (a byte in vanilla).
 __declspec(noinline)
 void T4M::DB_EnumAssetPool(int type,
 	void(__cdecl* callback)(void*, int*),
@@ -765,19 +733,9 @@ void T4M::DB_EnumAssetPool(int type,
 
 #include <malloc.h>   // _alloca
 
-// =====================================================================
-// T4_Reconstructed::DB_HashAssetName — sub_48D410
-//   15-bit hash (bucket 0..0x7FFF). tolower + '\\' → '/'.
-//   Seed: type. Multiplier: 31 (shl 5; sub seed).
-//
-// TODO(@faithful rewrite): this is currently a naked wrapper that delegates
-// to vanilla sub_48D410 at 0x48D410 as a safety measure. A previous C++
-// reimplementation diverged for some material names and caused
-// FindXAssetByName to miss (→ LinkXAssetEntry fallback → d3d9 freeze during
-// R_Init). Reconstruct in C++ using **CRT `tolower` on movsx-signed bytes**
-// (`(int)(signed char)*name`), matching vanilla's sub_7AA75E call exactly,
-// then restore the naked wrapper only if byte-for-byte equivalence fails.
-// =====================================================================
+// sub_48D410 — 15-bit asset name hash (seed = type, multiplier 31, tolower, '\\' → '/'). Naked call to vanilla.
+// TODO(@faithful rewrite): a C++ version diverged for some material names; use CRT `tolower` on movsx-signed bytes, as
+// sub_7AA75E.
 unsigned int T4_Reconstructed::DB_HashAssetName(int typ, const char* name)
 {
 	static void* fn = (void*)T4M::GetAddress("DB_HashAssetName");  // sub_48D410, variant-aware
@@ -792,42 +750,20 @@ unsigned int T4_Reconstructed::DB_HashAssetName(int typ, const char* name)
 	return result;
 }
 
-// =====================================================================
-// Pool-dump helpers — sub_48D2A0 error path
-//
-// sub_48D270: per-asset print callback.
-//   Vanilla: `lea ecx, [esp+arg_0]` → getName takes the address of the
-//   first stack arg as an XAssetHeader* (XAssetHeader = { void* data }).
-// =====================================================================
+// sub_48D270 — per-asset print callback of the pool dump. getName takes the address of the first stack arg as an
+// XAssetHeader*.
 static void __cdecl DB_PoolDumpAsset_cb(void* assetData, int* pType)
 {
 	const char* name = T4::DB_XAssetGetNameHandlers[*pType]((XAssetHeader*)&assetData);
 	T4::Com_Printf(0, "%s\n", name);
 }
 
-// =====================================================================
-// T4M::DB_EnumAssetPoolB — full C++ reconstruction of sub_5E3FC0
-// @faithful — sub_5E3FC0
-//
-//   Type-specific enumerator for types 5–8 only; all other types: no-op.
-//   Does NOT use the global hash table — each case has its own storage:
-//
-//   The switch is on XAssetType: 5=XMODEL, 6=MATERIAL, 7=TECHSET, 8=IMAGE.
-//
-//   type 5 (XMODEL) — walks com_fileDataHashTable, a 1024-slot pointer array
-//             at 0x21AB318. Each slot heads a singly-linked list; nodes:
-//               [+0] void*   data     → passed to callback as arg0
-//               [+4] node*   next     → next node in list
-//               [+8] uint8_t nodeType → only nodes where nodeType==5 are emitted
-//
-//   type 6 (MATERIAL) — delegates to R_EnumMaterials      (sub_6E9C80)
-//   type 7 (TECHSET)  — delegates to R_EnumTechniqueSets  (sub_6E9C50)
-//   type 8 (IMAGE)    — delegates to R_EnumImages         (sub_70FCC0)
-//   default — no-op (return immediately)
-//
-//   arg_C (followOverrides) is accepted for DB_EnumPoolForDump_t compat
-//   but is not used (vanilla ignores it too).
-// =====================================================================
+// @faithful — sub_5E3FC0. Type-specific enumerator, no-op for the other types:
+//   5 XMODEL    com_fileDataHashTable (0x21AB318, 1024 slots), nodes { data, next, uint8 nodeType } with nodeType == 5
+//   6 MATERIAL  R_EnumMaterials     (sub_6E9C80)
+//   7 TECHSET   R_EnumTechniqueSets (sub_6E9C50)
+//   8 IMAGE     R_EnumImages        (sub_70FCC0)
+// followOverrides is ignored, as in vanilla.
 struct FileDataHashNode
 {
 	void* data;     // [+0] — passed to callback
@@ -870,19 +806,8 @@ void T4M::DB_EnumAssetPoolB(int type,
 
 // dword_1F552FC — see T4::engine::dvar_singlethreadRender; byte at +0x10 selects the enumeration path.
 
-// =====================================================================
-// DB_AllocAssetHeader — full C++ reconstruction of sub_48D2A0
-// @faithful — sub_48D2A0
-//
-//   Allocates a typed header from the type's pool (DB_XAssetPool[type]).
-//   Uses the per-type alloc handlers (funcs_48D2B5 @ 0x8DC708).
-//   On pool exhaustion:
-//     1. Releases the DB writer lock (lock xadd -1 on dword_BF0088).
-//     2. Non-fatal print via sub_59A380 (channel 1, "Exceeded limit…").
-//     3. Dumps every live pool entry via sub_48D270 callback through
-//        sub_48D560 or sub_5E3FC0 (gated on dword_1F552FC[+0x10]).
-//     4. Fatal error via sub_59AC50 (same message, terminates process).
-// =====================================================================
+// @faithful — sub_48D2A0. Allocates a header from the type's pool. When it is full: releases the writer lock, prints,
+// dumps every live entry (sub_48D560 or sub_5E3FC0, per dword_1F552FC), then raises a fatal error (sub_59AC50).
 __declspec(noinline)
 static void* DB_AllocAssetHeader(int type)
 {
@@ -911,13 +836,7 @@ static void* DB_AllocAssetHeader(int type)
 	return nullptr;
 }
 
-// =====================================================================
-// T4_Reconstructed::DB_AllocXAssetEntry — full C++ reconstruction of sub_48D3B0
-//
-//   Pops the head of g_freeAssetEntries (global XAssetEntry free list).
-//   Allocates a typed header via DB_AllocAssetHeader.
-//   Initializes every field (zoneIndex, inuse=0, chains=0).
-// =====================================================================
+// sub_48D3B0 — pops the head of g_freeAssetEntries and allocates its typed header.
 __declspec(noinline)
 XAssetEntry* T4_Reconstructed::DB_AllocXAssetEntry(int type, unsigned char zoneIndex)
 {
@@ -944,11 +863,7 @@ XAssetEntry* T4_Reconstructed::DB_AllocXAssetEntry(int type, unsigned char zoneI
 	return e;
 }
 
-// =====================================================================
-// T4_Reconstructed::DB_FindXAssetByName — sub_48D760
-//   Lookup HEAD nextHash. Does NOT follow nextOverride (the HEAD already
-//   holds the data of the highest-priority zone).
-// =====================================================================
+// sub_48D760 — bucket lookup. nextOverride is not followed: the head holds the highest-priority zone's data.
 __declspec(noinline)
 XAssetEntry* T4_Reconstructed::DB_FindXAssetByName(int type, const char* name)
 {
@@ -968,12 +883,7 @@ XAssetEntry* T4_Reconstructed::DB_FindXAssetByName(int type, const char* name)
 	return nullptr;
 }
 
-// =====================================================================
-// T4_Reconstructed::DB_FindDefaultAsset — sub_48D7D0
-//   Looks up the asset named DB_XAssetDefaultNames[type] in the bucket,
-//   then walks the nextOverride chain to the LAST node (= most recent
-//   override). Returns the header pointer (not the entry).
-// =====================================================================
+// sub_48D7D0 — default asset of a type (DB_XAssetDefaultNames), last node of its nextOverride chain. Returns the header.
 __declspec(noinline)
 void* T4_Reconstructed::DB_FindDefaultAsset(int type)
 {
@@ -1003,12 +913,7 @@ found:
 	return e->asset.header.data;
 }
 
-// =====================================================================
-// External helper signatures invoked during the T4_Reconstructed::DB_FindXAssetHeader
-// wait loop. Called directly through their VAs to stay byte-equivalent
-// with vanilla sub_48DA30. "?" comments mark functions whose exact
-// semantics are unknown but whose side effects are reproduced faithfully.
-// =====================================================================
+// Helpers of the DB_FindXAssetHeader wait loop, called by VA. "?" = unknown semantics, side effects reproduced.
 typedef void(__cdecl* fn_void_void_t)();  // shared void(void) — DB_WaitForWorkerEvent (Sys_*RecursiveLock now in T4::engine)
 typedef void(__cdecl* Sys_DequeueLoadEvent_t)   (void* buf, int one);
 typedef DWORD(__cdecl* Sys_GetTimeDelta_t)        ();         // timeGetTime() - g_waitStartTime (lazy-init base)
@@ -1019,10 +924,7 @@ static T4::engine::symbol<void(void*, int)> Sys_DequeueLoadEvent{ "Sys_DequeueLo
 static T4::engine::symbol<void()> DB_WaitForWorkerEvent{ "DB_WaitForWorkerEvent" };
 static T4::engine::symbol<DWORD()> Sys_GetTimeDelta{ "Sys_GetTimeDelta" };
 
-// DB_RecordMissingAsset (sub_48D460) is __usercall(ecx = type, edx = name): it formats
-// "<type>,<name>\n" via va (off_8DCA68[ecx*4] is the type name, edx is the asset name) before
-// writing missingasset.csv. The previous thunk set ONLY ecx -> edx held garbage (e.g. 0x72) ->
-// va did strlen(0x72) -> access violation. Only hit when the missingasset dvar (developer) is on.
+// DB_RecordMissingAsset (sub_48D460) — usercall(type@ecx, name@edx). Both are read; only runs with the missingasset dvar.
 static void Call_DB_RecordMissingAsset(int typ, const char* name)
 {
 	static void* fn = (void*)T4M::GetAddress("DB_RecordMissingAsset");  // sub_48D460, variant-aware
@@ -1052,9 +954,7 @@ static void Call_DB_WarnMissingAsset(int delta, int typ, const char* name)
 	}
 }
 
-// Read `[TLS[0] + 0x20]` — vanilla caches the current thread id in that
-// slot and reuses it across calls. Replicated byte-for-byte so other
-// engine code that reads/writes the same slot stays coherent.
+// `[TLS[0] + 0x20]`: the current thread id cached by vanilla, shared with other engine code.
 static DWORD* DB_TlsCachedTidSlot()
 {
 	DWORD tls0;
@@ -1067,36 +967,13 @@ static DWORD* DB_TlsCachedTidSlot()
 	return (DWORD*)(tls0 + 0x20);
 }
 
-// =====================================================================
-// T4_Reconstructed::DB_FindXAssetHeader — sub_48DA30
-// @faithful (full reconstruction).
-//
-//   Signature (__cdecl):
-//     void* DB_FindXAssetHeader(int type, const char* name,
-//                               bool useDefault, int timeoutMs);
-//
-//   Returns XAssetHeader.data (= entry->asset.header.data), or nullptr
-//   for type ∈ {0x17, 0x20} when the entry is truly missing.
-//
-//   Faithful port of vanilla sub_48DA30 including:
-//     - TLS-cached current-thread-id at [TLS[0] + 0x20]
-//     - Infinite timeout loops forever (no artificial cap)
-//     - Dual event waits on g_dbWorkerEvent and g_dbSecondaryEvent
-//     - DB-worker pause bookkeeping via g_dbPauseEventHandle +
-//       g_dbWorkerPausedFlag
-//     - Full pumping sequence: sub_70E3A0 → Sys_SyncDatabase →
-//       sub_5FEC60 → sub_5A32B0 → Sleep(0) → Sys_WakeDatabase →
-//       (optional) sub_70E340
-//     - useDefault alt-lookup via sub_48D460 when the 0x1F55288 dvar is set
-//     - "Waited %i msec for asset..." logging path
-// =====================================================================
+// @faithful — sub_48DA30. Returns entry->asset.header.data, or nullptr for types 0x17 / 0x20 when the entry is missing.
+// An infinite timeout really loops forever. useDefault goes through sub_48D460 when the 0x1F55288 dvar is set.
 __declspec(noinline)
 void* T4_Reconstructed::DB_FindXAssetHeader(int type, const char* name, bool useDefault, int timeoutMs)
 {
 	DWORD waitStartDelta = 0;          // var_1C
-	// var_18 in vanilla sub_48DA30. sub_5FEC60 writes 24 bytes there (three
-	// 8-byte movq stores at offsets 0, 8, 0x10). Must be ≥ 24 bytes or the
-	// /GS cookie is corrupted → STATUS_STACK_BUFFER_OVERRUN on return.
+	// var_18 of sub_48DA30. sub_5FEC60 writes 24 bytes there: smaller corrupts the /GS cookie.
 	char  sub5FEC60Buf[32] = { 0 };
 	XAssetEntry* entry = nullptr;
 
@@ -1194,9 +1071,7 @@ loc_48DB76:
 			goto loc_48DC45;
 	}
 
-	// Secondary event signaled: ensure TLS tid cached, then branch on tid.
-	// Vanilla loc_48DBE3..loc_48DBFC: read [TLS[0]+0x20]; if 0, call
-	// GetCurrentThreadId and cache it.
+	// Secondary event signaled (loc_48DBE3): cache the TLS thread id, then branch on it.
 	{
 		DWORD* tid = DB_TlsCachedTidSlot();
 		if (*tid == 0)
@@ -1352,28 +1227,9 @@ loc_48DDB0:
 // T4M::Sys_MemCpyFix — detour of vanilla sub_7AFFC0 (optimised memmove, installed in
 // PatchT4_PreLoad). Called unconditionally even when defaultHdr==NULL.
 
-// =====================================================================
-// T4_Reconstructed::DB_LinkXAssetEntry — sub_48D860
-// @faithful — sub_48D860
-//
-//   Vanilla __usercall: eax = type (register), arg_0 (stack) = name.
-//   T4M takes (type, name) __cdecl.
-//
-//   Behavior:
-//     1. T4_Reconstructed::DB_FindDefaultAsset(type) → defaultHdr.
-//        If NULL: lock xadd -1 on g_dbWriterCount, then sub_59AC50(1,…):
-//          types 0xB/0xC → BSP message ("…build the fast file…") with name.
-//          others        → "Could not load default asset…" with defName/typeName/name.
-//        Execution continues regardless (code falls to loc_48D8BD).
-//     2. g_assetRefCount++; T4_Reconstructed::DB_AllocXAssetEntry(type, 0) → entry.
-//     3. sub_7AFFC0(entry->header.data, defaultHdr, getSize(type))
-//        — unconditional (vanilla calls it even when defaultHdr==NULL).
-//     4. type==9 quirk: zero dword at header.data+8 FIRST, then +4.
-//     5. Hash-insert entry at HEAD of bucket (nextHash chain).
-//     6. strlen(name)+1 → StringTable_Find(0, name, 4, len) → intern;
-//        call DB_XAssetSetNameHandlers[type](&header, internedAddr).
-//     7. entry->inuse = 1; return entry.
-// =====================================================================
+// @faithful — sub_48D860. usercall(type@eax, name@stack) in vanilla, cdecl here. New entry holding the type's default
+// asset, inserted at the head of its bucket. A missing default raises a fatal error, then falls through (loc_48D8BD).
+// type 9 quirk: the dword at header.data+8 is zeroed first, then +4.
 __declspec(noinline)
 T4::engine::XAssetEntry* T4_Reconstructed::DB_LinkXAssetEntry(int type, const char* name)
 {
@@ -1406,11 +1262,7 @@ T4::engine::XAssetEntry* T4_Reconstructed::DB_LinkXAssetEntry(int type, const ch
 	*T4::g_assetRefCount += 1;
 	T4::engine::XAssetEntry* entry = T4_Reconstructed::DB_AllocXAssetEntry(type, 0);
 
-	// 3. Copy default data — unconditional (T4M::Sys_MemCpyFix = detour of vanilla sub_7AFFC0).
-	// ASM: `push eax/size; push ebp/defaultHdr; push edx/entry->header.data; call sub_7AFFC0`.
-	// `src` must be the defaultHdr pointer VALUE — passing `&defaultHdr` copies bytes from
-	// our own stack frame and fills the entry header with garbage, which leaves name-hash
-	// lookups pointing at a bucket where sub_48E370's chain scan never terminates.
+	// 3. Copy the default data, unconditionally. `src` is the defaultHdr value, not &defaultHdr.
 	T4M::Sys_MemCpyFix(entry->asset.header.data, (void**)defaultHdr, (int)T4M::GetSize(type));
 
 	// 4. Type-9 (LIGHTDEF) quirk: zero offset+8 first, then offset+4 (ASM order)
@@ -1427,9 +1279,7 @@ T4::engine::XAssetEntry* T4_Reconstructed::DB_LinkXAssetEntry(int type, const ch
 	entry->nextHash = T4::db_hashTable[bucket];
 	T4::db_hashTable[bucket] = newIdx;
 
-	// 6. Intern name in global string table; call setName handler.
-	// ASM: test eax,eax / jz loc_48D956 → loc_48D956: xor eax,eax (NULL).
-	// When StringTable_Find returns 0, vanilla explicitly passes NULL to the handler.
+	// 6. Intern the name, call the setName handler (with NULL when StringTable_Find returns 0, as vanilla).
 	int nameLen = static_cast<int>(strlen(name)) + 1;
 	int stringIdx = T4::engine::SL_GetStringOfSize(T4::engine::SCRIPTINSTANCE_SERVER, name, 4, nameLen);
 	const char* stringAddr = nullptr;
@@ -1443,27 +1293,14 @@ T4::engine::XAssetEntry* T4_Reconstructed::DB_LinkXAssetEntry(int type, const ch
 	return entry;
 }
 
-// =====================================================================
-// T4_Reconstructed::DB_PromoteOverride — loc_48F4C3 (inside sub_48F340)
-//
-//   Promotes the FIRST node of the nextOverride chain to HEAD of the bucket:
-//     1. Calls DB_XAssetOverridePromoters[type] if defined (e.g. sync D3D
-//        state for materials).
-//     2. memcpy(override->header → main->header) [size = getSize(type)]
-//     3. main->zoneIndex    = override->zoneIndex
-//     4. main->nextOverride = override->nextOverride  (unchains override)
-//     5. DB_XAssetFreeHandlers[type] frees override's data
-//     6. override is returned to g_freeAssetEntries
-// =====================================================================
+// loc_48F4C3 (inside sub_48F340) — the first nextOverride node replaces the bucket head: header and zoneIndex copied,
+// override unchained, its data freed, its entry returned to g_freeAssetEntries.
 __declspec(noinline)
 void T4_Reconstructed::DB_PromoteOverride(XAssetEntry* main, XAssetEntry* override)
 {
 	int type = main->asset.type;
 
-	// 1. Custom promoter
-	//    Vanilla loc_48F4C3:
-	//      push ebx (isPerm); push ecx (OVERRIDE->header); push edx (MAIN->header); call
-	//    Call order: promoter(MAIN, OVERRIDE, isPermZone)
+	// 1. Custom promoter: promoter(MAIN, OVERRIDE, isPermZone) — loc_48F4C3
 	T4::DB_XAssetOverridePromoter_t promoter = T4::DB_XAssetOverridePromoters[type];
 	if (promoter)
 	{
@@ -1489,35 +1326,9 @@ void T4_Reconstructed::DB_PromoteOverride(XAssetEntry* main, XAssetEntry* overri
 	*T4::g_freeAssetEntries = ovPE;
 }
 
-// =====================================================================
-// T4_Reconstructed::DB_PushCopyInfo — sub_48D720
-// @faithful (full reconstruction).
-//
-//   Vanilla signature: __fastcall(ecx = XAssetEntry*). No stack args, no
-//   return value. The only vanilla caller is sub_48DFF0 (loc_48E2E4), which
-//   T4M has already reconstructed as T4_Reconstructed::DB_LinkXAssetEntryOverrideAware —
-//   so we expose a plain cdecl signature here and let the recon call site
-//   drive it directly.
-//
-//   Branch 1 — g_syncValue != 0 (sync-load mode)
-//     Re-enter DB_LinkXAssetEntryOverrideAware with copyData = 1. This is
-//     the "commit immediately" path: whoever is loading has declared they
-//     want each asset linked right away rather than batched.
-//
-//   Branch 2 — g_syncValue == 0 (async / deferred mode)
-//     Append `entry` to the g_copyInfo queue (dword_AD1DD8[g_copyInfoCount++]).
-//     DB_FlushCopyInfoQueue (sub_48E560) drains the queue later.
-//     Hard cap 0xC00 (= 3072): overflow → Com_Error("g_copyInfo exceeded")
-//     via sub_5FE8C0 (noreturn). We mirror that with the engine Com_Error.
-//
-//   Call-site semantics (from DB_LinkXAssetEntryOverrideAware):
-//     Fires only when `copyData == 0` AND an existing entry with the same
-//     (type, name) is already in the bucket. newEntry's asset data has
-//     already been promoted into existing (or not, depending on C.0 / C.2).
-//     Pushing the now-stale newEntry into the queue defers its disposal /
-//     final arbitration to the flush pass, where it will be re-run with
-//     copyData = 1 and routed through the full arbitration logic.
-// =====================================================================
+// @faithful — sub_48D720, fastcall(entry@ecx) in vanilla, cdecl here (its only caller is reconstructed too).
+//   g_syncValue != 0: links the entry at once (copyData = 1).
+//   g_syncValue == 0: queued in g_copyInfo (max 0xC00), drained by DB_FlushCopyInfoQueue.
 __declspec(noinline)
 void T4_Reconstructed::DB_PushCopyInfo(T4::engine::XAssetEntry* entry)
 {
@@ -1540,27 +1351,10 @@ void T4_Reconstructed::DB_PushCopyInfo(T4::engine::XAssetEntry* entry)
 	*T4::g_copyInfoCount = count + 1;
 }
 
-// =====================================================================
-// T4_Reconstructed::DB_LinkXAssetEntryOverrideAware — sub_48DFF0
-//
-//   Called for EVERY asset while loading a zone.
-//   Arbitrates between two concurrent zones by allocFlags (priority):
-//
-//     pNew >= pOld  → new WINS:
-//       - new data → HEAD->header (via swap)
-//       - old entry is moved into the HEAD's nextOverride chain
-//
-//     pNew <  pOld  → new LOSES:
-//       - inserted into the nextOverride chain at the correct position
-//         (descending priority)
-//
-//   The bucket HEAD ALWAYS holds the data of the max-priority zone.
-//
-//   Faithful to sub_48DFF0 with 3 main cases:
-//     - copyData=0 and ',' prefix: soft-override (no-op if exists)
-//     - copyData=0 normal:         alloc + insert
-//     - copyData≠0:                full arbitration
-// =====================================================================
+// sub_48DFF0 — called for every asset of a loading zone. Arbitrates by allocFlags priority:
+//   pNew >= pOld: the new data goes to the bucket head, the old entry to its nextOverride chain;
+//   pNew <  pOld: the new entry goes into that chain, in descending priority.
+// The head always holds the data of the max-priority zone.
 __declspec(noinline)
 T4::engine::XAssetEntry* T4_Reconstructed::DB_LinkXAssetEntryOverrideAware(T4::engine::XAssetEntry* newEntry, int copyData)
 {
@@ -1598,44 +1392,30 @@ T4::engine::XAssetEntry* T4_Reconstructed::DB_LinkXAssetEntryOverrideAware(T4::e
 		idx = e->nextHash;
 	}
 
-	// =================================================================
-	// BRANCH A — copyData == 0 with softOverride
-	//   ',name' prefix: if it exists, no-op; otherwise T4_Reconstructed::DB_LinkXAssetEntry
-	// =================================================================
+	// BRANCH A — copyData == 0, ',name' prefix: no-op if it exists, else DB_LinkXAssetEntry
 	if (copyData == 0 && softOverride)
 	{
 		if (existing) return existing;
 		return T4_Reconstructed::DB_LinkXAssetEntry(type, name);
 	}
 
-	// =================================================================
-	// BRANCH B — copyData == 0 !softOverride: alloc fresh + copy data
-	//   (vanilla loc_48E0C2 — newEntry is discarded, fresh takes over)
-	// =================================================================
+	// BRANCH B — copyData == 0, no prefix: fresh entry + copied data (loc_48E0C2), newEntry is discarded
 	XAssetEntry* entry = newEntry;  // default: newEntry (copyData != 0 case)
 	if (copyData == 0)
 	{
-		// Allocate a fresh entry and copy newEntry's data into it.
-		// zoneIndex: vanilla sub_48DFF0 BRANCH B (loc_48E0C2) reads dword_987084
-		// (current loading zone). newEntry is a stack-local in sub_48E300 with only
-		// type and header.data initialized — its zoneIndex byte is garbage.
+		// zoneIndex = dword_987084 (loading zone), as vanilla: newEntry's own is garbage (stack local of sub_48E300).
 		//XAssetEntry* fresh = T4_Reconstructed::DB_AllocXAssetEntry(type, (unsigned char)*g_currentZoneIndex);
 
 		XAssetEntry* fresh = T4_Reconstructed::DB_AllocXAssetEntry(type, (unsigned char)*T4::g_currentZoneIndex);
 		int size = T4M::GetSize(type);
 		memcpy(fresh->asset.header.data, newEntry->asset.header.data, static_cast<size_t>(size));
-		// Ensure getName(fresh->header) hashes to the same bucket that fresh is
-		// inserted into below. The zone data may carry a comma-prefixed name;
-		// without this setName the invariant breaks through any later C.0/C.2
-		// memcpy that promotes fresh's data into an existing entry.
+		// getName(fresh->header) must hash to the bucket fresh is inserted in: the zone data may carry a comma-prefixed name.
 		//if (softOverride)
 		//	DB_XAssetSetNameHandlers[type](&fresh->asset.header, name);
 		entry = fresh;
 	}
 
-	// =================================================================
-	// COMMON — loc_48E101: if !existing → insert, else arbitrate
-	// =================================================================
+	// COMMON — loc_48E101: insert if !existing, else arbitrate
 	if (!existing)
 	{
 		entry->nextHash = T4::db_hashTable[bucket];
@@ -1643,36 +1423,14 @@ T4::engine::XAssetEntry* T4_Reconstructed::DB_LinkXAssetEntryOverrideAware(T4::e
 		return entry;
 	}
 
-	// From here on: existing != NULL, entry = newEntry (copyData != 0)
-	//              OR entry = fresh (copyData == 0).
-	// The C.1/C.2 arbitration uses `entry` in place of `newEntry` everywhere.
+	// existing != NULL; entry = newEntry (copyData != 0) or fresh (copyData == 0).
 	newEntry = entry;
 
-	// =================================================================
 	// BRANCH C — existing present
-	// =================================================================
 
-	// ----- C.0 — existing is in zone 0 (permanent zone) → loc_48E1FB -----
-	//
-	// When existing is in zone 0 (code_post_gfx / permanent zone), vanilla
-	// takes a COMPLETELY DIFFERENT path from the C.1/C.2 arbitration below:
-	// REPLACE + FREE newEntry (no nextOverride chaining at all).
-	//
-	// Vanilla loc_48E1FB flow:
-	//   1. g_assetRefCount--
-	//   2. inuse dispatch if existing->inuse
-	//   3. sub_48D6D0(existing, newEntry):
-	//        a. promoter(existing, newEntry, isPerm=true)
-	//        b. memcpy(existing->header, newEntry->header, getSize(type))
-	//        c. existing->zoneIndex = newEntry->zoneIndex
-	//   4. free newEntry->header via DB_XAssetFreeHandlers[type]
-	//   5. newEntry entry → g_freeAssetEntries
-	//   6. return existing
-	//
-	// Missing this branch was the cause of the mak.ff freeze: without
-	// freeing newEntry's typed header, per-type asset pools (materials,
-	// images…) fill up quickly with ghost override entries whose data
-	// is never released.
+	// ----- C.0 — existing is in zone 0, the permanent zone (loc_48E1FB) -----
+	// Replace + free newEntry, no nextOverride chaining. newEntry's typed header must be freed, or ghost entries fill the
+	// per-type pools.
 	if (existing->zoneIndex == 0)
 	{
 		// copyData==0: discard newEntry (fresh alloc) and return existing unchanged
@@ -1738,14 +1496,13 @@ T4::engine::XAssetEntry* T4_Reconstructed::DB_LinkXAssetEntryOverrideAware(T4::e
 	int pNew = T4M::ZonePriority(newEntry->zoneIndex);
 	int pOld = T4M::ZonePriority(existing->zoneIndex);
 
-	// ----- C.1 — NOUVEAU PERD : insertion dans nextOverride -----
+	// ----- C.1 — NEW LOSES: insertion into the nextOverride chain -----
 	if (pNew < pOld)
 	{
 	//	T4::engine::Com_PrintfChannel(0, "[T4M] - Override uncessful for asset %s. Old priority one %d from zone %s => new priority one %d, from zone %s\n", 
 		//	name, pOld, T4::g_zoneFileNames[existing->zoneIndex].name, pNew, T4::g_zoneFileNames[newEntry->zoneIndex].name);
 
-		// Cherche la position d'insertion : on descend tant que la zone
-		// du nœud courant est plus prioritaire que pNew.
+		// Insertion point: walk down while the current node's zone has a higher priority than pNew.
 		unsigned short* link = &existing->nextOverride;
 		while (*link != 0)
 		{
@@ -1759,26 +1516,8 @@ T4::engine::XAssetEntry* T4_Reconstructed::DB_LinkXAssetEntryOverrideAware(T4::e
 		return existing;
 	}
 
-	// ----- C.2 — NEW WINS: swap data, chain existing as override -----
-	//
-	// Vanilla flow (sub_48DFF0:loc_48E25A + sub_48D6D0):
-	//   1. If copyData==0 → sub_48D720(newEntry); return existing
-	//   2. If existing->inuse → InUse dispatch
-	//   3. Swap nextOverride: newEntry.nextOverride = existing.nextOverride
-	//                          existing.nextOverride = idx(newEntry)
-	//   4. size = getSize(existing->type)
-	//   5. memcpy(tmp, existing->header, size)        ← save existing's data
-	//   6. bl = existing->zoneIndex                    ← save existing's zone
-	//   7. sub_48D6D0(esi=existing, edi=newEntry):
-	//        a. promoter(existing, newEntry, existing->zoneIndex == 0)
-	//        b. memcpy(existing->header, newEntry->header, getSize(new->type))
-	//        c. existing->zoneIndex = newEntry->zoneIndex
-	//   8. memcpy(newEntry->header, tmp, getSize(new->type))
-	//   9. newEntry->zoneIndex = bl
-	//
-	// CRITICAL: the PROMOTER (step 7a) transfers GPU state between
-	// existing and newEntry for materials/images/techsets. Skipping it
-	// leaks or strands the D3D state → render pipeline deadlock.
+	// ----- C.2 — NEW WINS: swap the data, chain existing as an override (loc_48E25A + sub_48D6D0) -----
+	// The promoter moves the GPU state between the two (materials, images, techsets): skipping it deadlocks rendering.
 
 	// 1. copyData==0: discard newEntry (fresh alloc) and return existing unchanged
 	// (ASM loc_48E25A: cmp [ebp+arg_4], 0 / jz loc_48E2E4)
@@ -1836,20 +1575,11 @@ T4::engine::XAssetEntry* T4_Reconstructed::DB_LinkXAssetEntryOverrideAware(T4::e
 	return existing;
 }
 
-// =====================================================================
-// Helpers used by T4_Reconstructed::DB_FlushCopyInfoQueue (sub_48E560).
-//
-//   All are vanilla engine functions invoked by VA so that our recon stays
-//   byte-equivalent with sub_48E560. "?" comments flag routines whose inner
-//   semantics are not fully understood — we preserve the call order / side
-//   effects without claiming a canonical name.
-// =====================================================================
+// Helpers of DB_FlushCopyInfoQueue (sub_48E560), called by VA. "?" = semantics not fully understood.
 
 // DB flush/sync engine fns + g_renderSyncRecursion → symbol<> in cod/db.hpp.
 
-// DB_DrainRenderSyncRecursion — inline reconstruction of sub_6F6E90.
-// Walks the recursion counter down to 0 via Sys_WakeDatabase and returns
-// the original depth so we can unwind it later.
+// Inline sub_6F6E90: unwinds the recursion counter through Sys_WakeDatabase, returns the original depth.
 static int DB_DrainRenderSyncRecursion()
 {
 	int saved = *T4::engine::g_renderSyncRecursion;
@@ -1866,9 +1596,7 @@ static void DB_RestoreRenderSyncRecursion(int count)
 		T4::Sys_SyncDatabase();       // sub_6F6CE0
 }
 
-// DB_CurrentThreadIsAltDb — inline reconstruction of sub_5A33C0.
-// Reads the TLS-cached thread-id slot (lazy-initialised) and compares it
-// with *g_dbAltThreadId (the engine's "ThreadId" label at 0x1FF51C8).
+// Inline sub_5A33C0: cached TLS thread id == *g_dbAltThreadId (0x1FF51C8).
 static bool DB_CurrentThreadIsAltDb()
 {
 	DWORD* tid = DB_TlsCachedTidSlot();
@@ -1876,57 +1604,16 @@ static bool DB_CurrentThreadIsAltDb()
 	return *tid == *T4::g_dbAltThreadId;
 }
 
-// =====================================================================
-// T4_Reconstructed::DB_FlushCopyInfoQueue — sub_48E560
-// @faithful (full reconstruction).
-//
-//   Vanilla signature: void __cdecl(void). Same flat C name as
-//   T4::engine::DB_CheckPendingComplete would collide via extern "C", so this
-//   recon uses DB_FlushCopyInfoQueue. Detour at 0x48E560 (if installed) +
-//   manual call-site updates are how this replaces the vanilla entry.
-//
-//   Peer of DB_PushCopyInfo (sub_48D720): drains the deferred-link queue
-//   built up by DB_PushCopyInfo while g_syncValue was 0.
-//
-//   ─── Flow ────────────────────────────────────────────────────────────
-//   1. WaitForSingleObject(*g_dbWorkerEvent, 0).
-//      - Signaled (auto-reset consumed): bail out, do nothing. Vanilla
-//        idiom `neg/sbb/inc` collapses the return value to {0,1}. When
-//        signaled (= 1), the final `test esi,esi / jnz loc_48E699` jumps
-//        past every side-effect to a plain return. We trust the next
-//        caller to observe the now-unsignaled event and perform the real
-//        drain — that's the "skip one, drain next" pattern in vanilla.
-//      - Not signaled: DB_WaitForPendingLoads (sub_5FDBF0) pumps the
-//        engine message loop and then we proceed with the drain.
-//
-//   2. g_copyInfoCount == 0 → empty path:
-//        g_assetsDirty = 1; DB_SyncAssets; SetEvent(g_dbWorkerEvent); return.
-//
-//   3. If we are the "alt" DB thread (TLS tid == *g_dbAltThreadId), drain
-//      the render-sync recursion counter via sub_6F6E90. The counter is
-//      bumped up/down around the call to mirror vanilla's
-//      `add dword_99724C, 1 / call ... / add dword_99724C, -1`.
-//      If the queue was drained by someone else while we were unwinding,
-//      rewind the recursion via sub_6F6E70 and bail out.
-//
-//   4. Enter the update-critical region:
-//        - sub_48F980 (pre-flush clear: DB_SaveSounds / CL_ClearState / …)
-//        - DB_WriterAcquire (sub_48D020) with esi=g_dbReaderCount
-//
-//   5. For each queued entry g_copyInfo[i]:
-//        DB_LinkXAssetEntryOverrideAware(entry, copyData=1).
-//      Reset g_copyInfoCount to 0.
-//
-//   6. Release writer lock (InterlockedDecrement on g_dbWriterCount).
-//      Set g_assetsDirty, run sub_7126C0 (renderer notify) + sub_48FB00
-//      (post-flush begin-registration + DB_SyncAssets).
-//
-//   7. Re-read the TLS tid. If it still matches *g_dbAltThreadId and we
-//      had saved a non-zero recursion count in step 3, replay that many
-//      Sys_SyncDatabase calls to restore the original wake depth.
-//
-//   8. SetEvent(g_dbWorkerEvent) to hand the token to the next caller.
-// =====================================================================
+// @faithful — sub_48E560. Drains the queue filled by DB_PushCopyInfo. Not named DB_CheckPendingComplete: extern "C"
+// collision with the T4::engine symbol.
+//   1. g_dbWorkerEvent signaled: consume it and return, the next caller drains.
+//   2. Empty queue: DB_SyncAssets, SetEvent, return.
+//   3. On the "alt" DB thread, unwind the render-sync recursion (sub_6F6E90); bail out if the queue got drained.
+//   4. sub_48F980, then the writer lock.
+//   5. DB_LinkXAssetEntryOverrideAware(entry, copyData=1) for each entry, count reset.
+//   6. Writer lock released, sub_7126C0, sub_48FB00.
+//   7. Still on the alt thread: replay Sys_SyncDatabase to restore the depth.
+//   8. SetEvent(g_dbWorkerEvent).
 __declspec(noinline)
 void T4_Reconstructed::DB_FlushCopyInfoQueue()
 {
@@ -1955,9 +1642,7 @@ void T4_Reconstructed::DB_FlushCopyInfoQueue()
 		savedRecursion = DB_DrainRenderSyncRecursion();  // sub_6F6E90
 		(*T4::g_dbPtr99724C) -= 1;
 
-		// Vanilla: if the queue was drained by another caller during the
-		// recursion unwind, rebuild the counter and exit — note this path
-		// does NOT call SetEvent (no token to hand back).
+		// Drained by another caller during the unwind: restore the counter and exit, without SetEvent (as vanilla).
 		if (*T4::g_copyInfoCount == 0)
 		{
 			DB_RestoreRenderSyncRecursion(savedRecursion);  // sub_6F6E70
@@ -1983,10 +1668,7 @@ void T4_Reconstructed::DB_FlushCopyInfoQueue()
 	T4::engine::DB_NotifyRendererAssetChange();
 	T4::engine::DB_PostFlushBeginRegistration();
 
-	// ----- Step 7 — restore recursion only when still on the alt thread. -
-	// The second TLS check mirrors the vanilla paranoia test: sub_48FB00
-	// may have cached the current thread id in the TLS slot, so we re-read
-	// it before replaying Sys_SyncDatabase.
+	// ----- Step 7 — the TLS id is re-read: sub_48FB00 may have cached it. -----
 	{
 		DWORD* tid = DB_TlsCachedTidSlot();
 		if (*tid == 0) *tid = GetCurrentThreadId();
@@ -2001,20 +1683,12 @@ void T4_Reconstructed::DB_FlushCopyInfoQueue()
 	SetEvent(*T4::g_dbWorkerEvent);
 }
 
-// =====================================================================
-// T4_Reconstructed::DB_UnloadZoneAssets — sub_48F340
-//
-//   Walks every one of the 0x8000 buckets. For each entry whose
-//   zoneIndex matches zoneToUnload:
-//     A.1 — if inuse && copyDefaults → dispatch inuse-handler
-//     A.2 — call DB_XAssetUnloadHandlers[type](header) [frees GPU state]
-//     A.3 — if nextOverride != 0 → PROMOTE (loc_48F4C3)
-//     A.4 — otherwise:
-//            a) copyDefaults=false → free + remove from bucket
-//            b) copyDefaults=true  → look up default, rebind
-//     B   — also cleans out any overrides in the same chain that
-//            belong to the zone being unloaded.
-// =====================================================================
+// sub_48F340 — for each entry of the 0x8000 buckets whose zoneIndex matches zoneToUnload:
+//   A.1 — inuse && copyDefaults → in-use handler
+//   A.2 — DB_XAssetUnloadHandlers[type](header) [frees GPU state]
+//   A.3 — nextOverride != 0 → PROMOTE (loc_48F4C3)
+//   A.4 — otherwise: copyDefaults=false → free + remove from bucket, true → rebind to the default asset
+//   B   — overrides of the same chain that belong to the zone are cleaned too.
 __declspec(noinline)
 void T4_Reconstructed::DB_UnloadZoneAssets(int zoneToUnload, bool copyDefaults)
 {
@@ -2127,19 +1801,8 @@ void T4_Reconstructed::DB_UnloadZoneAssets(int zoneToUnload, bool copyDefaults)
 					continue;
 				}
 
-				// Default found: save name → memcpy default → restore name
-				//
-				// Vanilla loc_48F475:
-				//   name = getName(&header)   (before memcpy)
-				//   g_assetRefCount += 1
-				//   zoneIndex = 0
-				//   memcpy(&header, defHdr, size)
-				//   setName(&header, name)    ← restore original name
-				//
-				// CRITICAL: without setName the header carries the default's
-				// name (e.g. "$default") while the entry stays in the bucket
-				// of the original name. Any hash+getName lookup fails → hang
-				// in sub_48E370 (hash-chain scan not terminated on 0).
+				// Default found: copy it, then restore the name (loc_48F475). Without setName the entry keeps the default's name in the
+				// original bucket and the lookup hangs in sub_48E370.
 				const char* savedName = T4::DB_XAssetGetNameHandlers[type](&e->asset.header);
 				*T4::g_assetRefCount += 1;
 				e->zoneIndex = 0;

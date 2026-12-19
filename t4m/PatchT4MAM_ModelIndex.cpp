@@ -2,22 +2,9 @@
 // T4M project
 //
 // Component: clientdll
-// Purpose:   G_ModelIndex (sub_54A480) faithful reconstruction + detour.
-//
-//   Vanilla: int __usercall G_ModelIndex@<eax>(const char* name@<edi>) @ 0x54A480
-//   Error  : "G_ModelIndex: Overflow" (unk_86874C) when the model table fills.
-//   __usercall: name arrives in EDI -> naked shim pushes it for the cdecl body.
-//
-//   This file ONLY reconstructs + detours G_ModelIndex, parameterised by the exported
-//   globals g_modelHashTbl / g_modelPtrTbl / g_maxModels / g_modelCsBase. The model-cap
-//   512 -> 1024 expansion is OWNED by the config-string flip (PatchT4MAM_ConfigStrings.cpp,
-//   gate CSF_MODEL_1024): the flip repoints the model name-hash block in-table (0xBF0),
-//   relocates dword_190E0A8 + word_18FABD0 to 1024 buffers, bumps the model count caps,
-//   and writes g_maxModels / g_modelPtrTbl here. One system (the flip), not two — the old
-//   out-of-table SetupModelCap1024 attempt is retired.
-//
-//   The name handle is always written by SV_SetConfigstring (g_modelHashTbl is a live CS
-//   block); the recon never writes it directly (would break the configstring ref-count).
+// Purpose: G_ModelIndex (sub_54A480), usercall(name@edi) -> eax, reconstructed + detoured on the exported
+//          globals g_modelHashTbl / g_modelPtrTbl / g_maxModels / g_modelCsBase. The 512 -> 1024 expansion
+//          belongs to the config-string flip (PatchT4MAM_ConfigStrings.cpp, CSF_MODEL_1024).
 // ==========================================================
 
 #include "StdInc.h"
@@ -25,9 +12,7 @@
 
 static const int VANILLA_MAX_MODELS = 0x200;   // 512 — g_maxModels default; the CS flip raises it to 1024
 
-// Model config-string base offset. Default 0x58E (vanilla). The CS flip stage 2 re-bases
-// the model block to the top of the enlarged table (0xBF0) and sets this so G_ModelIndex
-// issues SV_SetConfigstring at the new offset. Exported for the flip to write.
+// Model config-string base: 0x58E (vanilla), re-based to 0xBF0 by the CS flip.
 extern "C" int g_modelCsBase = 0x58E;
 
 namespace ModelIndexEngine
@@ -59,22 +44,16 @@ namespace ModelIndexEngine
     static const char*     kOverflowMsg    = nullptr; // unk_86874C ("\x15G_ModelIndex: Overflow")
 }
 
-// --- model-table state, all EXPORTED so the config-string flip (PatchT4MAM_ConfigStrings.cpp) owns
-// the 512->1024 expansion: it repoints g_modelHashTbl at the in-table model block, relocates
-// g_modelPtrTbl to a 1024 buffer (gate CSF_MODEL_1024) and raises g_maxModels. Defaults = vanilla 512.
-// Defaults resolved variant-aware in PatchT4MAM_ModelIndex() (runs before the CS flip, which
-// overwrites these when CS_ENABLE). word_2350F42 / dword_190E0A8.
+// Model table state, exported for the CS flip. Vanilla defaults (word_2350F42 / dword_190E0A8) are resolved in
+// PatchT4MAM_ModelIndex(), which runs first.
 extern "C" unsigned short* g_modelHashTbl = nullptr; // word_2350F42 (-> in-table block by the flip)
 extern "C" void**          g_modelPtrTbl  = nullptr; // dword_190E0A8 (-> 1024 buffer by the flip)
 extern "C" int             g_maxModels    = VANILLA_MAX_MODELS;
 
 extern "C" int __cdecl T4M_G_ModelIndex_recon(const char* name);
 
-// Scr_ErrorInternal (sub_693CF0) is __usercall(eax = scriptId). Vanilla's not-precached path
-// does `xor eax,eax` before the call (script instance 0). Calling it via a plain function
-// pointer left eax = the function address -> edx = eax*0x18048 -> OOB byte_3882B78[edx] ->
-// access violation @0x693CF9 (observed: EAX=0x693CF0). This thunk passes eax=0 like vanilla;
-// with eax=0 it returns cleanly (no script error) and the model is lazily registered below.
+// Scr_ErrorInternal (sub_693CF0) — usercall(scriptInstance@eax). Vanilla passes 0 here; a plain function pointer leaves
+// eax = the function address -> out-of-bounds read @0x693CF9.
 static void* p_Scr_ErrorInternal = nullptr;   // sub_693CF0 (resolved in PatchT4MAM_ModelIndex)
 static __declspec(naked) void Scr_ErrorInternal_scriptId0()
 {
@@ -86,10 +65,7 @@ static __declspec(naked) void Scr_ErrorInternal_scriptId0()
     }
 }
 
-// ---------------------------------------------------------------------------
-// Reconstruction of sub_54A480. __cdecl(name)->eax. Uniform across vanilla and
-// 1024 modes (the globals above select the tables/cap).
-// ---------------------------------------------------------------------------
+// Reconstruction of sub_54A480, same code at the vanilla and 1024 caps.
 extern "C" int __cdecl T4M_G_ModelIndex_recon(const char* name)
 {
     using namespace ModelIndexEngine;
@@ -139,13 +115,10 @@ extern "C" int __cdecl T4M_G_ModelIndex_recon(const char* name)
                                                           : XModelFinder_Deferred;
     void* model = finder(name, kFinderCallback, kFinderCallback);
     g_modelPtrTbl[esi]  = model;
-    // The name handle in g_modelHashTbl is written by SV_SetConfigstring below — g_modelHashTbl is
-    // always a LIVE CS block (vanilla 0x2350F42 or the flip's in-table model block), so writing it
-    // here without a string ref would corrupt the configstring ref-count -> dangling handle.
+    // The handle in g_modelHashTbl (a live CS block) is written by SV_SetConfigstring: writing it here would corrupt its
+    // ref-count.
 
-    // Issue the config-string for every registered model. With the flip the model block lives at
-    // [g_modelCsBase, g_modelCsBase + g_maxModels) which fits inside g_maxCS (0xBF0+0x400=0xFF0<0x1000),
-    // so no overflow even at 1024. (CS_REGISTER_LIMIT, the old out-of-table 512 guard, is retired.)
+    // With the flip, the model block (0xBF0 + 0x400) still fits in g_maxCS (0x1000).
     if (esi < g_maxModels)
     {
         struct { int csIndex; const char* name; } pair;
@@ -179,12 +152,7 @@ static __declspec(naked) void T4M_G_ModelIndex_usercall()
     }
 }
 
-// ---------------------------------------------------------------------------
-// Install. Init-time: wires the detour. The 512->1024 model-cap expansion is owned
-// by the config-string flip (PatchT4MAM_ConfigStrings.cpp, gate CSF_MODEL_1024): it
-// relocates dword_190E0A8 + word_18FABD0 and sets g_maxModels / g_modelPtrTbl here.
-// NO engine prints here (Sys_RunInit constraint) — status logged at first recon call.
-// ---------------------------------------------------------------------------
+// Install. No engine prints here (Sys_RunInit); status logged at the first call.
 void PatchT4MAM_ModelIndex()
 {
     using namespace ModelIndexEngine;

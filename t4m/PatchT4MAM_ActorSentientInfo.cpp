@@ -2,14 +2,10 @@
 // T4M project
 //
 // Component: clientdll
-// Purpose: AI limit phase 8 - actor_s::sentientInfo[36] and actor_s::vis_blockers[36]
-//          moved to side tables sized [NEW_MAX_ACTORS][NEW_MAX_SENTIENTS]. Both arrays
-//          are indexed by sentient index: past 36, sentientInfo overwrites the rest of
-//          its own actor and vis_blockers overwrites the next actor's ent pointer. Every
-//          vanilla reader/writer is reconstructed and routed through the accessors below.
-//
-//          Inventory (65 sites / 35 entry points) and design:
-//                            R&D analysis/actor_sentientinfo_sidetable.md
+// Purpose: actor_s::sentientInfo[36] and vis_blockers[36] moved to side tables
+//          [NEW_MAX_ACTORS][NEW_MAX_SENTIENTS]. Both are indexed by sentient index and overflow past 36
+//          (rest of the actor, next actor's ent pointer). Every vanilla reader/writer is reconstructed
+//          and goes through the accessors below.
 //
 // Started: 2026-09-19
 // ==========================================================
@@ -17,10 +13,8 @@
 #include "StdInc.h"
 #include <safetyhook.hpp>
 
-// 0 while the readers/writers are being converted: the accessors return the in-struct
-// arrays, so converted and not-yet-converted code agree (vanilla behavior, <= 32 AI).
-// 1 once all 35 are converted: the accessors return the side tables, the in-struct
-// arrays are poisoned, and t4m_aiSentinelCheck reports any site that still uses them.
+// 0 = the accessors return the in-struct arrays (vanilla, <= 32 AI). 1 = side tables, the in-struct arrays are poisoned
+// and t4m_aiSentinelCheck reports any site that still uses them.
 #define AI_SIDETABLE_ACTIVE 1
 
 #define SENTINEL_BYTE 0xA5
@@ -112,9 +106,7 @@ namespace
 #endif
 }
 
-// ==========================================================
-// Accessors
-// ==========================================================
+// --- Accessors ---
 
 T4::engine::sentient_info_t* T4M::Actor_SentientInfo(actor_s* actor, int sentientIndex)
 {
@@ -154,14 +146,10 @@ void T4M::Actor_VisBlockersReset(actor_s* actor)
 #endif
 }
 
-// ==========================================================
-// Reconstructions
-// ==========================================================
+// --- Reconstructions ---
 
-// @modified — sub_50F3F0 / CoD4 game/g_save.cpp ReadActor. 1:1 with vanilla, then the
-//   side-table row is reset the way vanilla resets the in-struct sentientInfo.
-//   vis_blockers is outside the 0x21CC archived bytes and not touched, as in vanilla.
-//   DETOURED — do not call directly.
+// @modified — sub_50F3F0, CoD4 g_save.cpp ReadActor, then resets the side-table row as vanilla resets the in-struct
+// sentientInfo. vis_blockers is outside the 0x21CC archived bytes: untouched, as in vanilla. DETOURED — do not call directly.
 void T4_Reconstructed::ReadActor(actor_s* actor, T4::engine::SaveGame* save)
 {
 	T4::engine::SaveMemory_LoadRead(&actor->inuse, 4, save);
@@ -227,7 +215,7 @@ void PatchT4MAM_ActorSentientInfo()
 	                             reinterpret_cast<uintptr_t>(&T4M::ReadActor_Wrapper),
 	                             Detours::X86Option::USE_JUMP);
 
-	// Phase 8.2: every other reader/writer of the two arrays.
+	// Every other reader/writer of the two arrays.
 	PatchT4MAM_SentientInfo_Actor();
 	PatchT4MAM_SentientInfo_EntInfo();
 	PatchT4MAM_SentientInfo_Events();

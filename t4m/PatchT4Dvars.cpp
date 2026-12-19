@@ -13,9 +13,8 @@
 
 #include "StdInc.h"
 
-// Vanilla cg_fov max is 160.0 (dword_8AF588, shared with cg_fovMin's max and
-// four unrelated sites — never patch the constant itself). T4M used to lower it
-// to 90 through the registration site; kept here to raise it again if needed.
+// Vanilla cg_fov max (dword_8AF588, shared with cg_fovMin and four unrelated sites: never patch the constant itself).
+// Kept to raise it through the registration site if needed.
 float cgFovMax = 160.0f;
 
 void PatchT4_Dvars()

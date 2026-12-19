@@ -1,18 +1,11 @@
-// Script memory: string table and memory tree enlarged, plus diagnostics.
-//   String table : 25 000 -> 65 536 entries per instance. scrStringGlob_t[2] moved to a VirtualAlloc
-//                  block; 51 address fields and 16 size constants of the SL_* functions rewritten
-//                  (CSV slTable_*). hash % 65535 + 1 keeps every index in 16 bits.
-//   Memory tree  : nodes 12 -> 24 bytes (768 KB -> 1.5 MB per instance; the 16-bit node index is the
-//                  script string id, so the node count cannot grow). scrMemTreeGlob_t[2] moved to a
-//                  VirtualAlloc block; 828 byte edits on 786 instructions (CSV mt24_*, table in
-//                  PatchT4MAM_ScriptStrings_mt24.inl, generated and emulator-checked by R&D tools/mt24).
+// Script memory: string table and memory tree enlarged, plus diagnostics. Both relocations are all-or-nothing.
+//   String table : 25 000 -> 65 536 entries per instance, scrStringGlob_t[2] in a VirtualAlloc block (CSV slTable_*).
+//                  hash % 65535 + 1 keeps every index in 16 bits.
+//   Memory tree  : nodes 12 -> 24 bytes (the 16-bit node index is the script string id: the count cannot grow),
+//                  scrMemTreeGlob_t[2] in a VirtualAlloc block (CSV mt24_*, PatchT4MAM_ScriptStrings_mt24.inl).
 //                  T4M code goes through T4M::MT_NodePtr / T4M::mtNodeSize.
-//   Both relocations verify every site first and write nothing on a mismatch (all-or-nothing).
-//   sl_dump      : writes t4m_sl_dump_<date>_<time>_<n>.txt (summary per instance / user bit, biggest name
-//                  families, then every live string with its refcount and user mask)
-//   Errors       : "exceeded maximum number of script strings" and "failed memory allocation for script
-//                  usage" each dump once, just before the vanilla error. The memory-tree dump also records
-//                  the requested size and the return addresses found on the stack.
+//   sl_dump      : writes t4m_sl_dump_<date>_<time>_<n>.txt. Also written once just before the "exceeded maximum number
+//                  of script strings" and "failed memory allocation for script usage" errors.
 #include "StdInc.h"
 #include "MemoryMgr.h"
 #include <safetyhook.hpp>

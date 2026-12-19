@@ -2,26 +2,9 @@
 // T4M project
 //
 // Component: clientdll
-// Purpose:   Reconstruction du sous-système CONFIG-STRING (étape vers 1024+ modèles).
-//
-//   Stratégie : reconstruire chaque fonction CS de façon FIDÈLE (détour
-//   T4_Reconstructed::), en remplaçant les accès durs (word_2350426 / 0xBF0 /
-//   word_2350424) par des GLOBAUX PARTAGÉS retargetables, qui valent les valeurs
-//   VANILLA par défaut. Tant qu'on n'a pas basculé ces globaux, les détours sont
-//   à comportement IDENTIQUE au vanilla → testables sans régression. Une fois TOUT
-//   le sous-système reconstruit, on bascule les globaux vers une table agrandie/
-//   relogée en un seul changement atomique. Voir plans/plan_configstring_reconstruction.md.
-//
-//   Reconstruites + vérifiées (adversarial ligne-par-ligne vs asm) :
-//     - SV_GetConfigstring   (sub_6315C0, __usercall esi=idx/edi=dstSize/dst@stack)
-//     - SV_ClearConfigstrings(sub_631DA0, __cdecl void)
-//     - SV_SetConfigstrings  (sub_6311E0, __cdecl(pairs[],count) — writer batch)
-//   À VENIR : réseau (sub_62F500/64CAE0), init (sub_510830/990/5104F0), parsers,
-//   allocator, puis bascule + relocation arbre bounds/baselines.
-//
-//   ⚠️ Détours GATED OFF par défaut (code possédé+compilé mais inerte). Activer un
-//   flag pour valider la fidélité au runtime (le jeu doit se comporter à l'identique),
-//   puis bascule des globaux.
+// Purpose: Config-string subsystem: faithful reconstructions working on shared globals (vanilla values
+//          by default), then a flip of those globals to a larger relocated table (1024 models).
+//          Gated by CS_ENABLE.
 // ==========================================================
 
 #include "StdInc.h"
@@ -94,23 +77,14 @@ static DWORD a_34651D8 = 0;
 static DWORD a_3467010 = 0;
 
 
-// ============================================================================
-// CS subsystem config — SINGLE master switch. Validated stack = CS_ENABLE 1.
-//   1 = ON  : 5 CS detours + flip stage 2a (relocated 0x1000 table, model block @0xBF0)
-//             + model precache cap 1024.
-//   0 = OFF : vanilla CS table & behaviour (kill-switch / A-B baseline).
-// The 3 gates below DERIVE from the master — kept for structure + surgical A-B (edit ONE
-// line: CSF_MODEL_1024 -> 0 runs stage 2a at model cap 512 ; CS_FLIP_STAGE -> 1 is the
-// pure-relocation stepping-stone). LIVE toggles, NOT dead code.
-// ============================================================================
+// Master switch. 1 = the 5 CS detours + flip stage 2a (0x1000 table, model block @0xBF0) + 1024 models.
+//                0 = vanilla table and behaviour.
 #define CS_ENABLE 1
 
-// The 3 gates DERIVE from the master CS_ENABLE (final form). SEND/PARSE are coop-verified faithful
-// (lastEntityRef fix, 2026-06-10); GET/SET/CLEAR re-enabled below; flip stage 2 + model-cap 1024 give
-// the >512-model precache. For a surgical A-B, override ONE gate by hand:
+// Derived from CS_ENABLE. For an A/B, override one gate by hand:
 //   CSF_MODEL_1024 -> 0 : stage 2a relocation at the vanilla model cap (512).
-//   CS_FLIP_STAGE  -> 1 : pure-relocation stepping-stone (no model block move).
-//   CS_DETOURS     -> 0 : detours off while keeping the rest (kill-switch).
+//   CS_FLIP_STAGE  -> 1 : pure relocation (no model block move).
+//   CS_DETOURS     -> 0 : detours off, the rest kept.
 #define CS_DETOURS     CS_ENABLE
 #define CS_FLIP_STAGE  (CS_ENABLE ? 2 : 0)
 #define CSF_MODEL_1024 CS_ENABLE
@@ -118,33 +92,24 @@ static DWORD a_3467010 = 0;
 
 
 
-// ============================================================================
-// Globaux PARTAGÉS config-string (retargetables ; défaut = valeurs vanilla).
-// La bascule finale ne touchera QUE ces 3 variables + l'allocation des nouvelles
-// tables ; toutes les reconstructions ci-dessous les utilisent.
-// ============================================================================
+// Shared config-string globals (default = vanilla values), retargeted by the flip.
 extern "C" unsigned short* g_csTable    = nullptr; // word_2350426
 extern "C" unsigned short* g_csSentinel = nullptr; // word_2350424
 extern "C" int             g_maxCS      = 0xBF0;                        // MAX_CONFIGSTRINGS
-// (next to g_csTable / g_csSentinel / g_maxCS, OUTSIDE the namespace)
-// Client-side CS byte-offset store base (dword_305A63C): per-CS offset into the
-// 0x20000 CS blob byte_305D5FC. Made shared so the eventual flip can retarget it.
+// Client-side CS byte-offset store (dword_305A63C): per-CS offset into the 0x20000 blob byte_305D5FC.
 extern "C" int* g_clientCsOffsets = nullptr;          // dword_305A63C
-// Companion CS-text side-table bases — ALSO relocated by the flip stage 2, so the detoured
-// CL_ParseGamestate must read them at runtime (never hardcode), like g_csTable (B3 fix).
+// CS-text side-table bases, also relocated by the flip: the detoured CL_ParseGamestate must read them at runtime.
 extern "C" char* g_csData   = nullptr;               // byte_305D5FC (0x20000 blob)
 extern "C" int*  g_csCursor = nullptr;               // dword_307D5FC write cursor
 
-// Repointé par le flip Stage 1 vers le bloc modèle in-table relogé (= g_csTable + 0x58E).
-// Défini dans PatchT4MAM_ModelIndex.cpp ; lu par la reconstruction G_ModelIndex (son scan).
+// Model block inside the relocated table (= g_csTable + 0x58E). Defined in PatchT4MAM_ModelIndex.cpp.
 extern "C" unsigned short* g_modelHashTbl;
-// Base config-string du bloc modèle pour G_ModelIndex (0x58E vanilla, 0xBF0 après flip stage 2).
+// Config-string base of the model block for G_ModelIndex (0x58E vanilla, 0xBF0 after flip stage 2).
 extern "C" int g_modelCsBase;
-// Stage 2b: model XModel* table + cap, owned by PatchT4MAM_ModelIndex.cpp. The flip (CSF_MODEL_1024)
-// relocates dword_190E0A8 to a 1024 buffer and raises the cap; defaults = vanilla (0x0190E0A8 / 512).
+// Model XModel* table + cap, owned by PatchT4MAM_ModelIndex.cpp; the flip relocates dword_190E0A8 to 1024 entries.
 extern "C" void** g_modelPtrTbl;
 extern "C" int    g_maxModels;
-// Statut du flip, loggé une fois au runtime (1er SV_ClearConfigstrings) — jamais en init.
+// Flip status, logged once at runtime (first SV_ClearConfigstrings), never at init.
 static char g_csFlipStatus[96] = "CS flip stage1: disabled";
 
 
@@ -156,9 +121,9 @@ namespace T4_Reconstructed
     // CS text = T4M::MT_NodePtr(0, handle) + 4 (memory-tree node size is 24 once T4M enlarged it).
 
     static const char* cs_assertToken = nullptr;// unk_887664 (length-prefixed)
-    static const char  cs_empty[1] = { 0 };                            // chaîne vide locale
+    static const char  cs_empty[1] = { 0 };                            // local empty string
 
-    // --- helpers vanilla (par VA) -------------------------------------------
+    // --- vanilla helpers (by VA) --------------------------------------------
     typedef void (__cdecl* StrncpyZ_t)(char* dst, const char* src, int count); // sub_7AA9C0
     static StrncpyZ_t cs_strncpyz = nullptr;
     typedef void (__cdecl* ComMemset_t)(void* dst, int fill, int dwordCount);  // sub_5E5100
@@ -178,13 +143,11 @@ namespace T4_Reconstructed
     static unsigned char** p_23D5C30 = nullptr;
     #define CS_SVS_PTR (*p_23D5C30)
 
-    // ========================================================================
-    // @faithful  SV_GetConfigstring (sub_6315C0). __usercall esi=idx/edi=dstSize/dst@stack.
-    // ========================================================================
+    // @faithful — sub_6315C0 SV_GetConfigstring. usercall(idx@esi, dstSize@edi, dst@stack).
     extern "C" void __cdecl SV_GetConfigstring(int idx, char* dst, int dstSize)
     {
         if (idx < 0 || idx >= g_maxCS)
-            T4::engine::Com_Error(ERR_DROP, cs_assertToken, idx);            // puis fall-through (fidèle)
+            T4::engine::Com_Error(ERR_DROP, cs_assertToken, idx);            // then fall through (as vanilla)
         
         unsigned int handle = (unsigned int)g_csTable[idx];
         if ((handle & 0xFFFF) == 0) { cs_strncpyz(dst, cs_empty, dstSize - 1); dst[dstSize - 1] = 0; return; }
@@ -207,15 +170,12 @@ namespace T4_Reconstructed
         }
     }
 
-    // ========================================================================
-    // thunk SL_RemoveRefToString (sub_68E680). __usercall(edx=handle, esi=poolSel).
-    // PRÉSERVE esi (non-volatile cdecl). Réutilisé par reset + setter (pre-free).
-    // ========================================================================
+    // SL_RemoveRefToString thunk (sub_68E680) — usercall(handle@edx, poolSel@esi). Preserves esi.
     __declspec(naked) void __cdecl SL_RemoveRefToString_thunk(unsigned short /*handle*/, int /*poolSel*/)
     {
         __asm {
             push    esi
-            movzx   edx, word ptr [esp+8]     // handle (+4 pour push esi)
+            movzx   edx, word ptr [esp+8]     // handle (+4 for push esi)
             mov     esi, [esp+0Ch]            // poolSel
             mov     eax, a_68E680
             call    eax
@@ -224,9 +184,7 @@ namespace T4_Reconstructed
         }
     }
 
-    // ========================================================================
-    // @faithful  SV_ClearConfigstrings (sub_631DA0). __cdecl void.
-    // ========================================================================
+    // @faithful — sub_631DA0 SV_ClearConfigstrings. cdecl.
     extern "C" void __cdecl SV_ClearConfigstrings(void)
     {
 #if CS_FLIP_STAGE >= 1
@@ -241,23 +199,17 @@ namespace T4_Reconstructed
         unsigned short sentinel = *g_csSentinel;
         if (sentinel != 0) SL_RemoveRefToString_thunk(sentinel, 0);
 
-        cs_memsetDwords((void*)p_sv_state, 0, 0x21806); // 0x86018 octets (gameState)
+        cs_memsetDwords((void*)p_sv_state, 0, 0x21806); // 0x86018 bytes (gameState)
         *(int*)a_2FCDA04 = 0;
 
-        // Flip : la table CS vit hors gameState → le memset ci-dessus ne la couvre plus.
-        // Zéroter le buffer relogé (sentinelle + g_maxCS slots) comme le faisait le memset vanilla.
+        // After the flip the CS table lives outside gameState and the memset above misses it: zero the relocated buffer
+        // (sentinel + g_maxCS slots).
         if ((void*)g_csSentinel != (void*)a_2350424)
             memset(g_csSentinel, 0, 2 + g_maxCS * 2);
     }
 
-    // ========================================================================
-    // Thunks pour SV_SendServerCommand (sub_633FA0). Convention vanilla :
-    //   eax = flag (0 = broadcast tous ; sinon = client ciblé)
-    //   stack = (arg_0 = 1, arg_4 = fmt, arg_8.. = varargs)
-    // Le push [esp+N] auto-décalé reconstruit la pile vanilla. ecx est scratch
-    // (sub_633FA0 l'écrase dès l'entrée) → on l'utilise pour l'adresse d'appel,
-    // ce qui laisse eax libre pour le flag.
-    // ========================================================================
+    // SV_SendServerCommand thunks (sub_633FA0): eax = flag (0 = broadcast, else the client), stack = (1, fmt, varargs).
+    // ecx is scratch (overwritten at entry): it holds the call address.
     __declspec(naked) void __cdecl SV_CS_Send_cxxs(int /*one*/, const char* /*fmt*/, int /*c*/, int /*idx*/, int /*len*/, const char* /*str*/)
     {
         __asm {
@@ -295,7 +247,7 @@ namespace T4_Reconstructed
             push    [esp+14h]   // c
             push    [esp+14h]   // fmt
             push    [esp+14h]   // one
-            mov     eax, [esp+14h]        // flag = target (envoi ciblé)
+            mov     eax, [esp+14h]        // flag = target (one client)
             mov     ecx, a_633FA0
             call    ecx
             add     esp, 10h
@@ -315,11 +267,7 @@ namespace T4_Reconstructed
         }
     }
 
-    // ========================================================================
-    // SV_SetConfigstrings (sub_6311E0). __cdecl(pairs[], count). Writer batch.
-    // Reconstruction BEHAVIORALLY-faithful (flux propre, pas la structure goto
-    // littérale — comportement vérifié contre l'asm). Détour direct __cdecl.
-    // ========================================================================
+    // sub_6311E0 SV_SetConfigstrings — cdecl(pairs[], count). Batch writer. Same behaviour as vanilla, not its goto structure.
     struct SV_CSPair { int index; const char* str; };
 
     extern "C" void __cdecl SV_SetConfigstrings(const SV_CSPair* pairs, int count)
@@ -328,7 +276,7 @@ namespace T4_Reconstructed
         char fragbuf[0x200];  // var_604 : fragment de string longue
         char infobuf[0x204];  // var_204 : info per-client
         int  acc_len   = 0;   // var_614
-        int  lastIndex = 0;   // var_618 (survit pour la phase flush)
+        int  lastIndex = 0;   // var_618 (kept for the flush phase)
 
         for (int n = 0; n < count; ++n)
         {
@@ -340,22 +288,22 @@ namespace T4_Reconstructed
                 T4::engine::Com_Error(ERR_DROP, ERR_BAD_INDEX, idx);
 
             unsigned int oldHandle = g_csTable[idx];
-            if (oldHandle == 0) continue;                 // slot jamais alloué → skip
+            if (oldHandle == 0) continue;                 // slot never allocated → skip
 
             if (str == 0) str = cs_empty;
 
-            // skip si le nouveau texte == l'ancien
+            // skip when the text is unchanged
             const char* oldText = (const char*)(T4M::MT_NodePtr(0, oldHandle) + 4);
             if (strcmp(str, oldText) == 0) continue;
 
-            // pré-libère l'ancien handle, internalise le nouveau, écrit la table
+            // release the old handle, intern the new one, write the table
             SL_RemoveRefToString_thunk((unsigned short)oldHandle, 0);
             int lenPlus1 = (int)strlen(str) + 1;
             int newHandle = (idx < 0x585) ? SL_Intern_Low(0, str, 0, lenPlus1)
                                           : SL_Intern_High(0, str, 0, lenPlus1);
             g_csTable[idx] = (unsigned short)newHandle;
 
-            // si serveur inactif → pas de broadcast
+            // server inactive → no broadcast
             if (*p_sv_state != 2 && *p_sv_running == 0) continue;
 
             int len = (int)strlen(str);
@@ -374,7 +322,7 @@ namespace T4_Reconstructed
                 while (remaining > 0)
                 {
                     int chunk = 0x1EF;
-                    if (str[offset + 0x1EF] == ' ')       // couper sur une frontière d'espace
+                    if (str[offset + 0x1EF] == ' ')       // cut on a space
                     {
                         const char* pb = str + offset;
                         do {
@@ -404,11 +352,11 @@ namespace T4_Reconstructed
 
         if (lastIndex != 9 && lastIndex != 0x588 && lastIndex != 0xBB5)
         {
-            SV_CS_Send_cs(1, "%c %s", 'd', bigbuf);       // broadcast à tous
+            SV_CS_Send_cs(1, "%c %s", 'd', bigbuf);       // broadcast to all
             return;
         }
 
-        // index spéciaux : envoi per-client avec clientNum injecté
+        // special indices: per-client send with clientNum injected
         unsigned char* svs = CS_SVS_PTR;
         int numClients = *(int*)(svs + 0x10);
         if (numClients <= 0) return;
@@ -445,10 +393,7 @@ namespace T4_Reconstructed
     // Built-in CS static table base (dword_8D55F8): stride 0x10, [+0]/[+0xC]=csNum, [+4]=defaultStr.
     static unsigned char* cs_staticTable = nullptr;// dword_8D55F8
 
-    // Com_DPrintf format strings. Content matched to vanilla data segment
-    // (aSvSendclientga / aGoingFromCsCon / aSendingIBytesI). Literals used instead
-    // of hardcoded data VAs (faithful content; only address differs -> no runtime
-    // impact; avoids guessing relocated data offsets).
+    // Com_DPrintf formats, same content as the vanilla data segment.
     static const char* const cs_fmt_for     = "SV_SendClientGameState() for %s\n";
     static const char* const cs_fmt_csconn  = "Going from CS_CONNECTED to CS_CLIENTLOADING for %s\n";
     static const char* const cs_fmt_sending = "Sending %i bytes in gamestate to client: %i\n";
@@ -462,10 +407,7 @@ namespace T4_Reconstructed
 
     // ---- send-side naked thunks (NEW; distinct from existing cs_memsetDwords) ----
 
-    // sub_7AFF40  Com_Memset = standard __cdecl memset(dst, fill, count). Call sites push
-    // dst/fill/count then `add esp,0Ch`; MSG_Init's internal memset pushes esi(=msg) as the
-    // dst STACK arg. NOT __usercall esi=dst — the send verify misread that pushed esi as a
-    // register input. Cross-checked vs the parse-side pg_memset + call sites @0x1448/@0x4058D6.
+    // sub_7AFF40 Com_Memset — plain cdecl memset(dst, fill, count), not usercall(dst@esi): MSG_Init pushes esi as dst.
     typedef void* (__cdecl* GsMemset_t)(void* dst, int fill, unsigned int count);
     static GsMemset_t gs_memset = nullptr;
     // sub_678330  ResetReliableFragBuffers. edi=netchan(client+0x14). bool al (ignored). retn.
@@ -657,10 +599,7 @@ namespace T4_Reconstructed
                       : (const char*)0;                  // vanilla: ecx=0 when handle==0
     }
 
-    // ========================================================================
-    // @faithful  SV_SendClientGameState (sub_62F500). __cdecl(client*); caller
-    // cleans (push client; call; add esp,N). Direct detour (no entry wrapper).
-    // ========================================================================
+    // @faithful — sub_62F500 SV_SendClientGameState. cdecl(client*).
     extern "C" void __cdecl SV_SendClientGameState(void* client)
     {
         unsigned char* cl = (unsigned char*)client;
@@ -720,9 +659,7 @@ namespace T4_Reconstructed
         gs_rawLong(&msg, *(int*)(cl + 0x110F0));             // reliableSequence
         gs_rawByte(&msg, 2);                                 // svc_configstrings
 
-        // ====================================================================
-        // LOOP 1 — count CS to send (loc_62F6E3 .. cmp esi,0BF0h)
-        // ====================================================================
+        // LOOP 1 — count the CS to send (loc_62F6E3)
         int count = 0;
         unsigned char* st = cs_staticTable;                  // walker dword_8D55F8
         for (int i = 0; i < g_maxCS; ++i) {
@@ -741,9 +678,7 @@ namespace T4_Reconstructed
         }
         gs_rawShort(&msg, (unsigned short)count);
 
-        // ====================================================================
-        // LOOP 2 — write each CS (loc_62F7AF .. cmp esi,0BF0h)
-        // ====================================================================
+        // LOOP 2 — write each CS (loc_62F7AF)
         int prevWritten = -1;                                // var_17C
         unsigned char* st2 = cs_staticTable - 0x0C;          // off_8D55FC - 0x10  (D2)
         for (int i = 0; i < g_maxCS; ++i) {
@@ -782,9 +717,7 @@ namespace T4_Reconstructed
             gs_writeString(&msg, text);
         }
 
-        // ====================================================================
-        // cmd 3 — bounds tree nodes (delta vs zeroed baseline) — loc_62F972
-        // ====================================================================
+        // cmd 3 — bounds tree nodes, delta vs zeroed baseline (loc_62F972)
         unsigned char varBaseline[0x118];
         gs_memset(varBaseline, 0, 0x118);                    // var_118 memset
         for (unsigned char* node = cs_boundsNodes; node < cs_boundsNodesEnd; node += CS_BOUNDS_STRIDE) {
@@ -793,9 +726,7 @@ namespace T4_Reconstructed
             gs_writeDelta(varBaseline, node, &msg, 0, 0x1000); // from=baseline, to=node (D4)
         }
 
-        // ====================================================================
-        // cmd 4 — entity baselines (delta vs zeroed baseline) — loc_62FA36
-        // ====================================================================
+        // cmd 4 — entity baselines, delta vs zeroed baseline (loc_62FA36)
         msg.lastEntityRef = -1;                              // vanilla @0x62F9E9->0x62FA36: reset before cmd4 loop
                                                              // (cmd4 baseline numbers delta-compress fresh from -1,
                                                              //  matching the PARSE's `lastRefEntity=-1` on cmd4) (D6)
@@ -808,9 +739,7 @@ namespace T4_Reconstructed
             }
         }
 
-        // ====================================================================
         // cmd 0xB + clientNum + dword_234FC20 + 5/6/7 blocks + final 0xB
-        // ====================================================================
         gs_rawByte(&msg, 0x0B);
         gs_rawLong(&msg, gs_clientNum(cl));
         gs_rawLong(&msg, *cs_dword_234FC20);
@@ -836,17 +765,13 @@ namespace T4_Reconstructed
     }
 
 
-    // ========================================================================
-    //  CL_ParseGamestate (sub_64CAE0) support: opaque msg + tables + helpers.
-    // ========================================================================
-    // PARSE uses the same msg_s (0x2C) defined above. For a READ msg the official fields map:
-    //   cursize (+0x14)   = split boundary (readcount < cursize -> read from `data`)
-    //   splitSize (+0x18) = size of the post-split `splitData` region
-    //   readcount (+0x1C) = current read cursor ; lastEntityRef (+0x24) = entity-number delta base.
+    // --- CL_ParseGamestate (sub_64CAE0) support ---
+    // msg_s as a READ msg: cursize = split boundary (readcount < cursize -> read from `data`), splitSize = size of
+    // `splitData`, readcount = read cursor, lastEntityRef = entity-number delta base.
     struct rec_csAuto_t { int index; const char* name; int unk; int pad; }; // stride 0x10
     static rec_csAuto_t* g_csAuto = nullptr;// dword_8D55F8
 
-    // g_csData (blob base) is now a file-scope relocatable global (see top, B3 fix).
+    // g_csData (blob base) is a file-scope relocatable global.
     #define G_CSCURSOR (*g_csCursor)                                        // dword_307D5FC write cursor (relocatable)
 
     static char* BASELINE_ENTITY_TABLE = nullptr;                       // unk_3122688 stride 0x118 (absolute)
@@ -906,9 +831,7 @@ namespace T4_Reconstructed
     typedef void  (__cdecl* pg_clreset_t)(int, int);
     static pg_clreset_t pg_5DE720 = nullptr;
 
-    // ---- parse __usercall thunks (forward declarations; bodies defined at file
-    //      scope after the namespace). extern "C" -> flat names; these declarations
-    //      make the call sites in CL_ParseGamestate resolve correctly. ----
+    // Parse usercall thunks: forward declarations, bodies at file scope after the namespace.
     extern "C" int   CL_PG_ReadLong(void* msg);          // sub_675560 (msg=ecx)
     extern "C" int   CL_PG_ReadShort(void* msg);         // sub_675500 (msg=eax)
     extern "C" int   CL_PG_ReadBit(void* msg);           // sub_675060 (msg=edx)
@@ -921,10 +844,7 @@ namespace T4_Reconstructed
     extern "C" void  CL_PG_ReadInit576(void* msg);       // sub_572210 (msg=esi)
     extern "C" void  CL_PG_ResetSnapshotSlot0(void);     // sub_474620 (__usercall esi=index; CL_ParseGamestate passes 0)
 
-    // ========================================================================
-    // @faithful  CL_ParseGamestate (sub_64CAE0). __cdecl(msg_t*); caller cleans
-    // (push msg; call; add esp,4). Direct detour (no entry wrapper).
-    // ========================================================================
+    // @faithful — sub_64CAE0 CL_ParseGamestate. cdecl(msg_t*).
     extern "C" void __cdecl CL_ParseGamestate(void* msgArg)
     {
         msg_s* msg = (msg_s*)msgArg;
@@ -941,14 +861,8 @@ namespace T4_Reconstructed
         if (G_307D6E0 == 0)
         {
             pg_memset(G_3058528, 0, 0x301654);
-            // FLIP FIX (map-reload truncated names / wrong asset type): the vanilla memset above
-            // zeroes [0x3058528,0x3359B7C), which USED to contain the client side-table (offsets
-            // dword_305A63C, blob byte_305D5FC, cursor dword_307D5FC). The flip relocated those three
-            // into the owned `side` buffer, so this memset no longer reaches them. Without a re-zero,
-            // map 2 keeps map 1's stale per-CS offsets -> a slot the new gamestate never set still
-            // reads offset!=0 -> precache treats it as "set", reads mid-blob (truncated name) and
-            // routes it by its index range (e.g. vehicle block 0x88E..0x951 -> "Could not load
-            // vehicle file"). Mirror the vanilla coverage for the relocated tables (offsets+blob+cursor).
+            // The vanilla memset above covered the client side-table (offsets, blob, cursor), which the flip moved out of its range:
+            // clear it too, or the next map reads stale offsets (truncated names, wrong asset type).
             if ((void*)g_clientCsOffsets != (void*)a_305A63C)
                 memset(g_clientCsOffsets, 0, 0x4000 + 0x20000 + 4);   // side buffer: offsets+blob+cursor
         }
@@ -1167,9 +1081,7 @@ __declspec(naked) int CL_PG_ReadEntityIdx(int /*nb*/, void* /*msg*/) {
             pop  esi
             retn }
 }
-// sub_6772E0  ReadDeltaBaseline(idx, msg, z, buf, table) : eax=idx, ecx=msg,
-//   stack push order = z(arg_0), buf(arg_4), table(arg_8). Caller add esp,0Ch.
-//   sig: (idx@+4, msg@+8, z@+0xC, buf@+0x10, table@+0x14).
+// sub_6772E0 ReadDeltaBaseline — usercall(idx@eax, msg@ecx, z, buf, table); caller cleans 0Ch.
 __declspec(naked) void CL_PG_ReadDeltaBaseline(int /*idx*/, void* /*msg*/, int /*z*/, void* /*buf*/, void* /*table*/) {
     __asm { mov  eax, [esp+4]               // idx
             mov  ecx, [esp+8]               // msg
@@ -1200,9 +1112,7 @@ __declspec(naked) void CL_PG_ReadInit576(void* /*msg*/) {
             pop  esi
             retn }
 }
-// sub_474620  ResetClientSnapshotSlot : index in ESI (ambient). CL_ParseGamestate passes 0
-//   (vanilla loc_64CB28 `xor esi,esi`). sub_474620 ends in a bare retn (no stack args).
-//   push/pop esi preserves the caller's ESI (cdecl correctness); call+retn keeps it stack-safe.
+// sub_474620 ResetClientSnapshotSlot — index@esi, 0 in CL_ParseGamestate (loc_64CB28).
 __declspec(naked) void CL_PG_ResetSnapshotSlot0(void) {
     __asm { push esi
             xor  esi, esi
@@ -1214,22 +1124,13 @@ __declspec(naked) void CL_PG_ResetSnapshotSlot0(void) {
 
 } // extern "C"
 
-// (The parse thunks above are forward-declared inside namespace T4_Reconstructed,
-//  right before CL_ParseGamestate, so the in-namespace call sites resolve to these
-//  flat extern "C" symbols.)
-
 
 // ===========================================================================
-// FLIP — staged relocation of the config-string table into OWNED buffers.
-//   Stage 1: pure relocation (g_maxCS=0xBF0, model block stays at offset 0x58E)
-//            -> vanilla behaviour, validates the repointing machinery.
-//   Stage 2: widen g_maxCS to 0x1000, re-base the model block to offset 0xBF0
-//            (in-table, model cap still 512), and relocate the CS-index companions
-//            (model-map dword_34651D8 + read-alias dword_3466810 ; client side-table
-//            struct dword_305A63C / byte_305D5FC / cursor dword_307D5FC).
-//   Every immediate/count is exe-verified — analysis/cs_flip_patch_sites_2026_06_03.md
-//   + analysis/cs_flip_companion_oob_audit_2026_06_03.md. All-or-nothing: verify all,
-//   then write; abort -> vanilla intact.
+// FLIP — relocation of the config-string table into owned buffers.
+//   Stage 1: pure relocation (g_maxCS 0xBF0, model block at 0x58E).
+//   Stage 2: g_maxCS 0x1000, model block at 0xBF0, and the CS-index companions relocated (model map dword_34651D8,
+//            read alias dword_3466810, client side-table dword_305A63C / byte_305D5FC / dword_307D5FC).
+//   All-or-nothing: every site is verified before the first write.
 // ===========================================================================
 #if CS_FLIP_STAGE >= 1
 
@@ -1247,8 +1148,7 @@ static const DWORD CSF_MAXCS     = 0xBF0;
 static const DWORD CSF_MODEL_OFF = 0x58E;    // model block stays at vanilla offset
 #endif
 
-// Model block span (entries): 512, or 1024 with stage 2b. Drives the model-map read-window END and
-// the status line; defined for all stages so the status sprintf compiles regardless of CS_FLIP_STAGE.
+// Model block span in entries: 512, or 1024 with stage 2b. Defined for all stages (the status line uses it).
 #if CSF_MODEL_1024
 static const DWORD CSF_MODEL_COUNT = 0x400;
 #else
@@ -1272,7 +1172,7 @@ static const CsfSite kCsfSites[] = {
 };
 
 #if CS_FLIP_STAGE >= 2
-// Stage-2 fixed-immediate patches (verify old, write new). exe-verified.
+// Stage-2 fixed-immediate patches (verify old, write new).
 struct CsfImm { const char* immVA; DWORD oldv; DWORD neu; };
 static const CsfImm kCsfStage2Imm[] = {
     // A.1 — CS index bounds 0xBF0 -> 0x1000
@@ -1284,7 +1184,7 @@ static const CsfImm kCsfStage2Imm[] = {
     { "csf_imm_510838", 0x0000058E, 0x00000BF0 }, // sub_510830 savegame table offset
     { "csf_imm_510992", 0x0000058E, 0x00000BF0 }, // sub_510990 savegame table offset
     // client side-table struct: offsets array grows 0x2FC0 -> 0x4000, total 0x22FC4 -> 0x24004.
-    // VAs are in the serializer sub_63A7F0 / clear sub_641730 — exe-verified .text matches (B1 fix).
+    // VAs are in the serializer sub_63A7F0 / clear sub_641730.
     { "csf_imm_63A8A8", 0x00002FC0, 0x00004000 }, // blob displacement (lea edi,[ebx+edx+2FC0h])
     { "csf_imm_63A807", 0x00022FC4, 0x00024004 }, { "csf_imm_63A84E", 0x00022FC4, 0x00024004 },
     { "csf_imm_63A861", 0x00022FC4, 0x00024004 }, { "csf_imm_6417B1", 0x00022FC4, 0x00024004 },
@@ -1294,15 +1194,12 @@ struct CsfReloc { const char* sym; int count; };
 static const CsfReloc kCsfModelMap[] = { { "dword_34651D8", 1 } };          // model-map WRITE base only
 static const CsfReloc kCsfSideTbl[]  = { { "dword_305A63C", 20 }, { "byte_305D5FC", 89 }, { "dword_307D5FC", 21 } };
 
-// --- ALIAS GAP FIX (root cause of the stage-2a "Client/Server game mismatch" + downstream desync) ---
-// The flip relocates each table by its BASE, but vanilla hardcodes many SUB-BLOCK alias addresses
-// (base + idx*stride) as separate immediates. A base-only scan-replace misses them, so once the base
-// is relocated they keep reading the STALE old table. The 2026-06-03 audit counted base refs only.
-// Counts are exe-verified (symbol-prefixed grep of CoDWaW LanFixed.exe.asm).
+// --- Sub-block aliases ---
+// Vanilla also hardcodes sub-block addresses (base + idx*stride) that a base-only scan misses: left alone, they keep
+// reading the old table ("Client/Server game mismatch").
 struct CsfAlias { const char* addr; int count; };
-// (1) Client CS offsets array (base 0x0305A63C, stride 4 = blob byte-offset per CS index):
-//     gamename idx 2 (the mismatch trigger @sub_664570), mapCenter idx 12, VisionSet/category blocks,
-//     and the MODEL block [0x58E,0x78E) which re-bases to CSF_MODEL_OFF like the server CS table.
+// (1) Client CS offsets array (0x0305A63C, stride 4): gamename idx 2, mapCenter idx 12, VisionSet / category blocks, and
+//     the model block [0x58E,0x78E), re-based to CSF_MODEL_OFF.
 static const CsfAlias kCsfOffAliases[] = {
     {"dword_305A640",1},{"dword_305A644",1},{"dword_305A654",2},{"dword_305A658",1},{"dword_305A65C",1},
     {"dword_305A660",1},{"dword_305A66C",3},{"dword_305A870",1},{"dword_305AA70",2},{"dword_305AA74",1},
@@ -1317,8 +1214,8 @@ static const CsfAlias kCsfOffAliases[] = {
 #define CSF_OFF_BASE ((DWORD)a_305A63C)// = dword_305A63C (offsets array base)
 #define CSF_OFF_MODLO ((DWORD)a_305BC74)// = offsets[0x58E] (model block start; re-base)
 #define CSF_OFF_MODHI ((DWORD)a_305C474)// = offsets[0x78E] (model block end, exclusive)
-// (2) Model-map (base 0x034651D8, stride 4) READ-window aliases inside the model block. The audit
-//     handled only 0x3466810; all re-base to mmap + (CSF_MODEL_OFF + idx - 0x58E)*4.
+// (2) Model-map (base 0x034651D8, stride 4) READ-window aliases inside the model block: all re-base to
+//     mmap + (CSF_MODEL_OFF + idx - 0x58E)*4.
 static const CsfAlias kCsfMmapAliases[] = {
     {"dword_3466810",15},  // base + 0x58E*4 (model read-window start)
     {"dword_3466814", 1},  // base + 0x58F*4 (sub_6621B0 "server models" registration loop)
@@ -1328,17 +1225,12 @@ static const CsfAlias kCsfMmapAliases[] = {
 #define CSF_MMAP_BASE ((DWORD)a_34651D8)// = dword_34651D8 (model-map base)
 
 #if CSF_MODEL_1024
-// Stage 2b model-table relocations (base scan-replace, count-asserted) + END pointer.
-// NB: the render path (model-map dword_3466810, mmap) is already 0x1000 from 2a; the destructibles
-// pool unk_47E87F0 is a SEPARATE limit and is intentionally NOT relocated here.
+// Stage 2b model-table relocations (base scan-replace, count-asserted). The destructibles pool unk_47E87F0 is a separate
+// limit, not relocated.
 static const CsfReloc kCsfModelTbl[] = { { "dword_190E0A8", 9 }, { "dword_18FABD0", 3 } };  // XModel* + remap bases
-// NB: 0x0190E8A8 (= base+512*4) is NOT the table END — it is a SEPARATE dummy "overflow" entity
-// struct (fields at 190E9C8/CC...) that sub_54F1E0 returns when out of entity slots (coop path).
-// It must STAY at its vanilla address (the relocated XModel* table no longer overlaps it). An
-// earlier flip wrongly re-based it into modelPtrBuf -> sub_54F1E0 returned an OOB pointer ->
-// crash on entity-field write [esi+0xE0] (coop-only; solo never hits the dummy path).
-// Model count caps (verify old → write new). VAs exe-verified (patch-doc 2a §C) except 0x662A3E
-// (sub_6621B0 server-models loop) byte-verified by the Phase-1 old-value check.
+// 0x0190E8A8 (= base+512*4) is not the table end but the dummy entity sub_54F1E0 returns when out of slots (coop): it
+// stays at its vanilla address.
+// Model count caps (verify old, write new).
 static const CsfImm kCsfModel1024Imm[] = {
     { "csf_imm_459481", 0x000001FF, 0x000003FF }, // sub_459410 classifier model range  (cmp eax,1FFh)
     { "csf_imm_662A3E", 0x000007FC, 0x00000FFC }, // sub_6621B0 server-models loop       (cmp edi,7FCh=0x1FF*4)
@@ -1429,7 +1321,7 @@ static void SetupCsFlip()
 #endif
 #endif
 
-    // ---- Phase 2: allocate ALL owned buffers + null-check BEFORE committing any global (B4) ----
+    // ---- Phase 2: allocate ALL owned buffers + null-check BEFORE committing any global ----
     BYTE* buf = (BYTE*)VirtualAlloc(NULL, 0x4000, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
 #if CS_FLIP_STAGE >= 2
     //   model-map dword_34651D8 -> 0x1000*4 ; side-table [offsets 0x4000][blob 0x20000][cursor 4] = 0x24004.
@@ -1450,17 +1342,14 @@ static void SetupCsFlip()
     g_csTable    = (unsigned short*)(buf + 2);
     g_maxCS      = (int)CSF_MAXCS;
 
-    // ---- Phase 3: commit .text patches (single unprotect; leave RWX per project memory) ----
+    // ---- Phase 3: commit .text patches (single unprotect, left RWX) ----
     DWORD oldProt;
     VirtualProtect((LPVOID)CSF_TEXT_LO, CSF_TEXT_HI - CSF_TEXT_LO, PAGE_EXECUTE_READWRITE, &oldProt);
     for (const CsfSite& s : kCsfSites)
         *(DWORD*)RA(s.immVA) = CsfRebase(RA(s.sym));
     CsfReplaceDword(CSF_VANILLA_MODELBLK, (DWORD)g_csTable + CSF_MODEL_OFF * 2); // 21 model-block refs
-    // ROOT-CAUSE FIX (stage-2a crash): kCsfSites re-based the SV_SpawnServer fill-loop END
-    // (sub_631F20 @0x63248C) to g_csTable+0xBF0*2 (the OLD bound), so the loop never sentinel-
-    // fills the re-based model block [0xBF0,0xDF0). Unfilled slots stay 0 -> SV_SetConfigstring
-    // skips them (oldHandle==0) -> model names never written -> field_1A8 NULL -> Q_stricmpn crash.
-    // Override to the FULL table so every slot (incl. the model block) gets the empty sentinel.
+    // The SV_SpawnServer fill-loop end (sub_631F20 @0x63248C) must cover the full table: an unfilled model slot stays 0,
+    // SV_SetConfigstring skips it and the model name is never written (Q_stricmpn crash).
     *(DWORD*)a_63248C = (DWORD)g_csTable + CSF_MAXCS * 2;
 #if CS_FLIP_STAGE >= 2
     for (const CsfImm& s : kCsfStage2Imm)
@@ -1468,7 +1357,7 @@ static void SetupCsFlip()
     CsfReplaceDword(a_34651D8, (DWORD)mmap);                          // model-map base (WRITE)
     for (const CsfAlias& a : kCsfMmapAliases)                          // model-map READ-window aliases (re-based)
         CsfReplaceDword(RA(a.addr), (DWORD)mmap + (CSF_MODEL_OFF + (RA(a.addr) - CSF_MMAP_BASE) / 4 - 0x58E) * 4);
-    *(DWORD*)a_45CE1E = (DWORD)mmap + (CSF_MODEL_OFF + CSF_MODEL_COUNT) * 4; // model-map read-window END (B2; 512 or 2b:1024)
+    *(DWORD*)a_45CE1E = (DWORD)mmap + (CSF_MODEL_OFF + CSF_MODEL_COUNT) * 4; // model-map read-window END (512 or 1024 entries)
     CsfReplaceDword(a_305A63C, (DWORD)side);                          // side-table offsets base
     for (const CsfAlias& a : kCsfOffAliases) {                         // offsets-array sub-block aliases
         DWORD idx = (RA(a.addr) - CSF_OFF_BASE) / 4;
@@ -1488,10 +1377,9 @@ static void SetupCsFlip()
 #endif
     // .text intentionally left RWX (feedback_dont_restore_text_protection)
 
-    // ---- Phase 4: globals our reconstructions read at runtime follow the relocated buffers ----
-    // C1: the vanilla 'lea ecx,[esi+0x58E]; call SV_SetConfigstring' inside G_ModelIndex (0x54A561)
-    //     is left at 0x58E ON PURPOSE — it is dead under the sub_54A480 detour. The flip is INVALID
-    //     without that detour, and depends on PatchT4.cpp calling ModelIndex BEFORE ConfigStrings.
+    // ---- Globals our reconstructions read follow the relocated buffers ----
+    // The vanilla 'lea ecx,[esi+0x58E]' in G_ModelIndex (0x54A561) stays: dead under the sub_54A480 detour, which the flip
+    // requires. PatchT4.cpp must call ModelIndex before ConfigStrings.
     g_modelHashTbl = (unsigned short*)((DWORD)g_csTable + CSF_MODEL_OFF * 2);
 #if CS_FLIP_STAGE >= 2
     g_modelCsBase     = (int)CSF_MODEL_OFF;       // G_ModelIndex issues SV_SetConfigstring at the new offset
@@ -1513,11 +1401,7 @@ static void SetupCsFlip()
 
 
 
-// ---------------------------------------------------------------------------
-// Debug: dump the LIVE config-string table (index, handle, len, text). Optional
-// [start,end) range (default = all). Model-block entries are flagged '*'. Backs the
-// "listconfigstrings" console command. Runtime only (reads g_csTable / string pool live).
-// ---------------------------------------------------------------------------
+// "listconfigstrings": dumps the live table (index, handle, len, text), optional [start,end). '*' = model block.
 extern "C" void __cdecl T4M_DumpConfigStrings(int start, int end)
 {
     if (start < 0)                start = 0;
@@ -1538,13 +1422,11 @@ extern "C" void __cdecl T4M_DumpConfigStrings(int start, int end)
                            count, models, totalLen, (unsigned)g_maxCS, (unsigned)g_modelCsBase, g_maxModels);
 }
 
-// ---------------------------------------------------------------------------
-// Install. Gated by the master CS_ENABLE switch. NO Com_Printf (init-time).
-// ---------------------------------------------------------------------------
+// Install. No Com_Printf (init time).
 
 static void ResolveCsAddrs()
 {
-	using namespace T4_Reconstructed;   // voir les pointeurs typés (cs_*/gs_*/pg_*) résolus ci-dessous
+	using namespace T4_Reconstructed;   // for the typed pointers (cs_*/gs_*/pg_*) resolved below
 	a_401000 = (DWORD)T4M::GetAddress("text_start");
 	a_45CE1E = (DWORD)T4M::GetAddress("csf_imm_45CE1E");
 	a_474620 = (DWORD)T4M::GetAddress("ResetClientSnapshotSlot");
@@ -1669,10 +1551,8 @@ void PatchT4MAM_ConfigStrings()
 {
 	ResolveCsAddrs();   // variant-aware: must run before detours/flip read a_* / g_*
 #if CS_DETOURS
-    // All 5 CS reconstructions. SEND + PARSE are coop-verified faithful (the trType:13 / wrong-position
-    // desync was our SV_SendClientGameState omitting the two `lastEntityRef = -1` resets — after MSG_Init
-    // and before the cmd4 loop — that the baseline entity-number delta-compression needs; the PARSE resets
-    // it on cmd4, so the SEND must match). GET/SET/CLEAR re-enabled (full subsystem for the flip).
+    // SEND resets lastEntityRef to -1 after MSG_Init and before the cmd 4 loop, as PARSE does: otherwise the baseline entity
+    // numbers desync in coop.
     Detours::X86::DetourFunction((uintptr_t)a_6315C0, (uintptr_t)&T4_Reconstructed::SV_GetConfigstring_Naked, Detours::X86Option::USE_JUMP);
     Detours::X86::DetourFunction((uintptr_t)a_631DA0, (uintptr_t)&T4_Reconstructed::SV_ClearConfigstrings, Detours::X86Option::USE_JUMP);
     Detours::X86::DetourFunction((uintptr_t)a_6311E0, (uintptr_t)&T4_Reconstructed::SV_SetConfigstrings, Detours::X86Option::USE_JUMP);

@@ -2,10 +2,9 @@
 // T4M project
 //
 // Component: clientdll
-// Purpose: Left-hand IK of actors: when the weapon in tag_weapon_right carries tag_ik_hand_left,
-//          the animated wrist is moved by the reference -> tag offset (weighted by how firmly
-//          the anim holds the gun), the elbow hinge and shoulder solve for it. Called from the
-//          DObj pose reconstructions (PatchT4MAM_DObjPose.cpp). Plan: plans/plan_ai_left_hand_ik.md
+// Purpose: Left-hand IK of actors: when the weapon in tag_weapon_right carries tag_ik_hand_left, the
+//          animated wrist is moved by the reference -> tag offset (weighted by how firmly the anim holds
+//          the gun), the elbow hinge and shoulder solve for it. Called from PatchT4MAM_DObjPose.cpp.
 //          Reference implementation: tools/ik_hand_preview.py (left_hand_ik).
 // ==========================================================
 

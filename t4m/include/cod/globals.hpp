@@ -112,7 +112,7 @@ namespace T4
 		// Pressed by +sprint (sub_63D5D0) and +breath_sprint (loc_63D190).
 		WEAK symbol<kbutton_t> kb_sprint{ "kb_sprint" };
 
-		// --- AI limit phase 8.2 (globals) ------------------------------
+		// --- AI limit (globals) ------------------------------
 		// level_locals_t level. The recon reads only level.time (+0x1040 = 0x18F6DC8).
 		WEAK symbol<level_locals_s> level{ "level" };
 
@@ -197,7 +197,7 @@ namespace T4
 
 		WEAK symbol<float> colorWhite{ "cornerDebug_color" };
 
-		// entinfo / AI debug dvars (names from CoD4 usage; see notes.md)
+		// entinfo / AI debug dvars (names from CoD4 usage)
 		WEAK symbol<dvar_t*> g_entinfo{ "dvar_g_entinfo" };
 
 		WEAK symbol<dvar_t*> g_entinfo_maxdist{ "dvar_g_entinfo_maxdist" };
@@ -232,7 +232,7 @@ namespace T4
 		// scr_const.enemy (scr_const + 0x244). cscr_const_t only describes the first 0x20 bytes.
 		WEAK symbol<unsigned short> scr_const_enemy{ "scr_const_enemy" };
 
-		// --- AI limit phase 9 (client compass) ------------------------------
+		// --- AI limit (client compass) ------------------------------
 		// cg_entities[localClientNum << 10 | entnum] (centity_s, 0x2D4), entnum < 1024.
 		WEAK symbol<centity_s> cg_entities{ "cg_entities" };
 		// Same indexing for entnum >= 1024: a 0x31C-byte element whose leading fields match centity_s.

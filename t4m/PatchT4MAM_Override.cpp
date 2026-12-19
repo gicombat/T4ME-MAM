@@ -3,9 +3,7 @@
 #include "MemoryMgr.h"
 #include <safetyhook.hpp>
 
-// =====================================================================
-// Debug utilities — all @new (T4M inventions, no vanilla equivalent)
-// =====================================================================
+// Debug utilities — @new
 
 // @new — debug utility
 __declspec(noinline)
@@ -98,10 +96,7 @@ int T4M::DB_CountActiveEntries()
 bool T4M::resetFakeIntroSecondValue = false;
 int	T4M::timeAtMapStart = 0;
 
-// =====================================================================
-// @modified — sub_44B7E0 (FAKE_INTRO_SECONDS argument formatter, 0x0044B7E0)
-// __usercall: eax=argStr, [esp+4]=outBuf (4-byte dest). Hooked via wrapper.
-// =====================================================================
+// @modified — sub_44B7E0, FAKE_INTRO_SECONDS formatter. usercall(argStr@eax, outBuf@stack), through the wrapper.
 void T4M::Key_FormatIntroSeconds(const char* argStr, char* outBuf)
 {
 	int value = 0;
@@ -170,26 +165,7 @@ void T4M::Key_FormatIntroHourMinSec(const char* argStr, char* outBuf)
 	//T4::engine::Com_sprintf(outBuf, 4, "%02d:%02d:%02d", (DWORD)hour, (DWORD)minutes, (DWORD)second);
 }
 
-// =====================================================================
-// __usercall → __cdecl wrappers
-//
-//   Vanilla sub_48D7D0 and sub_48D760 use an __usercall convention with
-//   an argument in edi (register). Our reconstructions
-//   T4_Reconstructed::DB_FindDefaultAsset / T4_Reconstructed::DB_FindXAssetByName
-//   are __cdecl. To detour 0x48D7D0 and 0x48D760 cleanly, we interpose a
-//   naked stub that pushes the register args onto the stack.
-//
-//   NOTE on inline asm: __asm `call SYMBOL` resolves via flat linker symbol.
-//   Thanks to extern "C" on the reconstructions, their mangled name is just
-//   `_DB_FindDefaultAsset` etc. → the bare identifier in `call` works.
-//
-//   Vanilla:                               cdecl reconstruction:
-//   ─────────                              ─────────────────────
-//   sub_48D7D0(edi=type)                   DB_FindDefaultAsset(int type)
-//   sub_48D760(arg_0=type, edi=name)       DB_FindXAssetByName(int type, const char* name)
-//
-//   Return: eax = result (same convention vanilla / cdecl).
-// =====================================================================
+// __usercall → __cdecl wrappers for the detours below
 
 // @wrapper — __usercall→__cdecl bridge to T4_Reconstructed::DB_FindDefaultAsset (0x48D7D0)
 // sub_48D7D0: edi = type
@@ -203,9 +179,7 @@ __declspec(naked) void T4M::DB_FindDefaultAsset_Wrapper()
 	}
 }
 
-// @wrapper — __usercall→__cdecl bridge to T4_Reconstructed::DB_FindXAssetByName (0x48D760)
-// sub_48D760: arg_0 (stack) = type, edi = name
-// On entry: [esp+0] = return addr, [esp+4] = type, edi = name
+// @wrapper — sub_48D760 DB_FindXAssetByName: type@stack, name@edi.
 __declspec(naked) void T4M::DB_FindXAssetByName_Wrapper()
 {
 	__asm {
@@ -217,12 +191,7 @@ __declspec(naked) void T4M::DB_FindXAssetByName_Wrapper()
 	}
 }
 
-// @wrapper — __usercall→__cdecl bridge to T4_Reconstructed::DB_LinkXAssetEntry (0x48D860)
-// sub_48D860: eax = type (register), arg_0 (stack) = name
-// On entry: [esp+0] = return addr, [esp+4] = name, eax = type
-// Vanilla exits with `retn` (NO arg cleanup) — callers (sub_48DA30 loc_48DDF2,
-// sub_48DFF0) clean with `add esp, 4`. `retn 4` would double-clean and shift
-// caller ESP by +4, corrupting every frame up the chain.
+// @wrapper — sub_48D860 DB_LinkXAssetEntry: type@eax, name@stack. Caller cleans: no `retn 4`.
 __declspec(naked) void T4M::DB_LinkXAssetEntry_Wrapper()
 {
 	__asm {
@@ -234,11 +203,7 @@ __declspec(naked) void T4M::DB_LinkXAssetEntry_Wrapper()
 	}
 }
 
-// @wrapper — __usercall→__cdecl bridge to T4M::Key_FormatIntroSeconds (0x44B7E0)
-// sub_44B7E0: eax = argStr (register), arg_0 (stack) = outBuf
-// On entry: [esp+0] = return addr, [esp+4] = outBuf, eax = argStr
-// Vanilla exits with `retn` (NO arg cleanup) — caller (sub_44B8E0 loc_44B91E)
-// cleans with `add esp, 4`. `retn 4` would double-clean → corruption stack.
+// @wrapper — sub_44B7E0 Key_FormatIntroSeconds: argStr@eax, outBuf@stack. Caller cleans: no `retn 4`.
 __declspec(naked) void T4M::Key_FormatIntroSeconds_Wrapper()
 {
 	__asm {
@@ -250,9 +215,6 @@ __declspec(naked) void T4M::Key_FormatIntroSeconds_Wrapper()
 	}
 }
 
-// =====================================================================
-// PatchT4_Override — installation
-// =====================================================================
 void PatchT4MAM_Override()
 {
 	// Active detours: redirect the vanilla addresses to our C++
@@ -261,13 +223,10 @@ void PatchT4MAM_Override()
 	Detours::X86::DetourFunction((uintptr_t)T4M::GetAddress("DB_FindDefaultAsset"), (uintptr_t)&T4M::DB_FindDefaultAsset_Wrapper, Detours::X86Option::USE_JUMP);
 	Detours::X86::DetourFunction((uintptr_t)T4M::GetAddress("DB_FindXAssetByName"), (uintptr_t)&T4M::DB_FindXAssetByName_Wrapper, Detours::X86Option::USE_JUMP);
 
-	// TEMPORAIRE — ce détour sera retiré une fois que tous les appelants
-	// seront remplacés par des fonctions T4M full-C++ qui appellent directement
-	// T4_Reconstructed::DB_LinkXAssetEntry en __cdecl. À terme le wrapper et ce détour ne seront plus nécessaires.
+	// Temporary: goes away once every caller uses T4_Reconstructed::DB_LinkXAssetEntry directly.
 	Detours::X86::DetourFunction((uintptr_t)T4M::GetAddress("DB_LinkXAssetEntry"), (uintptr_t)&T4M::DB_LinkXAssetEntry_Wrapper, Detours::X86Option::USE_JUMP);
 
-	// @modified — sub_44B7E0 → reconstruction T4M (cl.serverTime au lieu de
-	// com_frameTime, pour reset du compteur entre scènes).
+	// @modified — sub_44B7E0 with cl.serverTime instead of com_frameTime, so the counter resets between scenes.
 	Detours::X86::DetourFunction((uintptr_t)T4M::GetAddress("Key_FormatIntroSeconds"), (uintptr_t)&T4M::Key_FormatIntroSeconds_Wrapper, Detours::X86Option::USE_JUMP);
 
 	// SafetyHook on sub_62BEB0 — fast_restart server cmd handler.

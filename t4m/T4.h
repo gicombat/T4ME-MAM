@@ -95,16 +95,12 @@ typedef void(__cdecl * CommandCB_t)(void);
 typedef void(__cdecl * scr_function_t)(scr_entref_t);
 
 // ═════════════════════════════════════════════════════════════════════════════
-// namespace T4 — Engine vanilla functions, pointers, tables, global state
-//   Convention: everything here is called directly through the vanilla engine
-//   code. Function pointers are initialized with vanilla VAs; asm wrappers
-//   expose a cdecl signature over usercall-convention engine entry points.
+// namespace T4 — vanilla functions, pointers, tables, global state. Asm wrappers expose usercall entries as cdecl.
 // ═════════════════════════════════════════════════════════════════════════════
 namespace T4
 {
-	// ── All _t function pointer typedefs (engine + game + dvar) ──────────────
-	// Kept at T4:: level so T4.cpp's flat namespace T4 { extern "C" { } } block
-	// can reference them without sub-namespace qualification.
+	// ── Function pointer typedefs (engine + game + dvar) ─────────────────────
+	// At T4:: level: T4.cpp's flat namespace T4 block uses them unqualified.
 
 	// engine
 	typedef const char *(__cdecl * DB_EnumXAssets_t)(XAssetType type, void(__cdecl *func)(XAssetHeader, void *), void *inData, bool includeOverride);
@@ -159,9 +155,7 @@ namespace T4
 	// dvar
 	typedef dvar_t* (__cdecl*Dvar_FindMalleableVarT)(const char* name);
 
-	// ═════════════════════════════════════════════════════════════════════════
-	// T4::engine — plomberie moteur, globals, tables, wrappers asm
-	// ═════════════════════════════════════════════════════════════════════════
+	// ── T4::engine — engine plumbing, globals, tables, asm wrappers ──────────
 	namespace engine
 	{
 		extern "C"
@@ -183,10 +177,7 @@ namespace T4
 
 			// Vanilla pointer — kept until/unless we reconstruct sub_48EE10.
 
-			// Copy-info deferred-link queue (used by T4_Reconstructed::DB_PushCopyInfo
-			// and T4_Reconstructed::DB_FlushCopyInfoQueue — sub_48D720 / sub_48E560).
-			//   g_copyInfo[i] = XAssetEntry* enqueued while g_syncValue == 0.
-			//   g_copyInfoCount ∈ [0, 0xC00]. Past 0xC00 → Com_Error "g_copyInfo exceeded".
+			// Deferred-link queue (DB_PushCopyInfo / DB_FlushCopyInfoQueue): XAssetEntry* queued while g_syncValue == 0, max 0xC00.
 
 			// ── cmd_* pointers ──────────────────────────────────────────────────────
 
@@ -218,9 +209,7 @@ namespace T4
 		}
 	} // namespace engine
 
-	// ═════════════════════════════════════════════════════════════════════════
-	// T4::game — gameplay + scripting GSC (CG_/G_/BG_/PM_/Scr_/SL_/_GetMethod)
-	// ═════════════════════════════════════════════════════════════════════════
+	// ── T4::game — gameplay + GSC scripting (CG_/G_/BG_/PM_/Scr_/SL_/_GetMethod) ──
 	namespace game
 	{
 		extern "C"
@@ -233,9 +222,7 @@ namespace T4
 		} // extern "C"
 	} // namespace game
 
-	// ═════════════════════════════════════════════════════════════════════════
-	// T4::dvar — DVar subsystem (types live in cod/enums.hpp + cod/structs.hpp)
-	// ═════════════════════════════════════════════════════════════════════════
+	// ── T4::dvar — DVar subsystem (types in cod/enums.hpp + cod/structs.hpp) ──
 	namespace dvar
 	{
 		extern "C"
@@ -252,10 +239,7 @@ namespace T4
 } // namespace T4
 
 // ═════════════════════════════════════════════════════════════════════════════
-// namespace T4_Reconstructed — C++ reconstructions detoured at vanilla VAs
-//   The engine executes our code via DetourFunction. Behavior is faithful to
-//   vanilla (tags @faithful / @modified / @new / @wrapper preserved in .cpp).
-//   Detours are installed in PatchT4_Override() / PatchT4_Load() / etc.
+// namespace T4_Reconstructed — C++ reconstructions detoured at the vanilla VAs
 // ═════════════════════════════════════════════════════════════════════════════
 namespace T4_Reconstructed
 {
@@ -287,17 +271,16 @@ namespace T4_Reconstructed
 		// @faithful — sub_48F260 (DB worker queue dispatch + "_patch → default" fallback)
 		void             DB_ProcessZoneQueue();
 
-		// @faithful — sub_6410F0 (VM video/cin_levels.txt : mapname → nom de .bik)
+		// @faithful — sub_6410F0 (video/cin_levels.txt VM: mapname → .bik name)
 		void             CL_MapLoading_CalcMovieToPlay(const char* buffer, const char* inMapName, char* outMovieName);
-		// @faithful — sub_6EB5C0 (construit le chemin du .bik ; bridge __usercall = T4M::R_Cinematic_BinkOpen_Wrapper)
+		// @faithful — sub_6EB5C0 (builds the .bik path; usercall bridge = T4M::R_Cinematic_BinkOpen_Wrapper)
 
 		// @modified — sub_6D69D0 (R_InitGlobalStructs). 1:1 with vanilla except
 		//   it also clears the relocated rgp.sortedMaterials (PatchT4MemoryLimits.cpp).
 		void             R_InitGlobalStructs();
 
 		// --- AI limit (PatchT4MAM_ActorLimit.cpp) --------------------------------
-		// @modified — sub_4B4CA0 / CoD4 game/actor.cpp Actor_Alloc. 1:1 with vanilla
-		//   except the pool is walked up to NEW_MAX_ACTORS instead of a baked 32.
+		// @modified — sub_4B4CA0, CoD4 Actor_Alloc.
 		T4::engine::actor_s*    Actor_Alloc();
 		// @modified — sub_566030 / CoD4 game/sentient.cpp Sentient_Alloc. Same deal.
 		T4::engine::sentient_s* Sentient_Alloc();
@@ -308,19 +291,17 @@ namespace T4_Reconstructed
 		// but bounded by NEW_MAX_ACTORS and naming that bound in its error message.
 		void                    GScr_SetAILimit();
 
-		// --- AI limit phase 8 (PatchT4MAM_ActorSentientInfo.cpp) ------------------
-		// @modified — sub_50F3F0 / CoD4 game/g_save.cpp ReadActor. Reached through
-		//   T4M::ReadActor_Wrapper (usercall save@eax).
+		// --- AI limit, side tables (PatchT4MAM_ActorSentientInfo.cpp) -------------
+		// @modified — sub_50F3F0, CoD4 ReadActor. usercall(save@eax), through T4M::ReadActor_Wrapper.
 		void                    ReadActor(T4::engine::actor_s* actor, T4::engine::SaveGame* save);
-		// --- AI limit phase 9 (PatchT4MAM_CompassActors.cpp) ----------------------
-		// @modified — sub_434A80 / CoD4 cgame/cg_compassfriendlies.cpp CG_CompassAddWeaponPingInfo.
+		// --- AI limit, client compass (PatchT4MAM_CompassActors.cpp) --------------
+		// @modified — sub_434A80, CoD4 CG_CompassAddWeaponPingInfo.
 		void                    CG_CompassAddWeaponPingInfo(int localClientNum, T4::engine::centity_s* cent, const float* origin, int msec);
 		// @modified — sub_434B30 / CoD4 CG_CompassUpdateActorInfo.
 		void                    CG_CompassUpdateActorInfo(int localClientNum, int entityIndex);
 
-		// --- AI limit phase 8.2 (PatchT4MAM_SentientInfo_*.cpp) ------------------
-		// @modified — sub_4B4650 / CoD4 game/actor.cpp SentientInfo_Copy. Reached through
-		//   T4M::SentientInfo_Copy_Wrapper (usercall index@eax, pTo@edx, pFrom@esi).
+		// --- AI limit, side table users (PatchT4MAM_SentientInfo_*.cpp) -----------
+		// @modified — sub_4B4650, CoD4 SentientInfo_Copy. usercall(index@eax, pTo@edx, pFrom@esi), through its _Wrapper.
 		void                    SentientInfo_Copy(T4::engine::actor_s* pTo, const T4::engine::actor_s* pFrom, int index);
 
 		// @modified — sub_4B56F0 / CoD4 game/actor.cpp Actor_DissociateSentient. Reached through
@@ -335,9 +316,8 @@ namespace T4_Reconstructed
 		//   T4M::Actor_InFixedNodeExposedCombat_Wrapper (usercall self@ecx -> al).
 		bool                    Actor_InFixedNodeExposedCombat(T4::engine::actor_s* self);
 
-		// @modified — sub_4BE5D0 / CoD4 game/actor.cpp Actor_UpdateGoalPos. Reached through
-		//   T4M::Actor_UpdateGoalPos_Wrapper (usercall self@ecx). Also called directly by
-		//   T4_Reconstructed::Actor_DissociateSentient.
+		// @modified — sub_4BE5D0, CoD4 Actor_UpdateGoalPos. usercall(self@ecx), through its _Wrapper. Also called directly by
+		// Actor_DissociateSentient.
 		void                    Actor_UpdateGoalPos(T4::engine::actor_s* self);
 
 		// @modified — sub_4C4170 / CoD4 game/actor_cover.cpp Actor_Cover_CheckWithEnemy. Reached through
@@ -389,7 +369,7 @@ void Actor_EntInfo(T4::engine::gentity_s* self, float* source);
 		// @modified — sub_4DFE10 Actor_UpdateLastKnownPos. Via wrapper.
 		void                    Actor_UpdateLastKnownPos(T4::engine::actor_s* self, T4::engine::sentient_s* other);
 
-		// --- AI limit phase 8, group D (actor_senses / actor_orientation) ----------
+		// --- AI limit (actor_senses / actor_orientation) --------------------------
 		// @modified — sub_4D5690 Actor_GetAnglesToLikelyEnemyPath. stdcall, detoured directly.
 		bool __stdcall          Actor_GetAnglesToLikelyEnemyPath(T4::engine::actor_s* self);
 
@@ -405,7 +385,7 @@ void Actor_EntInfo(T4::engine::gentity_s* self, float* source);
 		// @modified — sub_4DFC30 Actor_UpdateSight. stdcall, detoured directly.
 		void __stdcall          Actor_UpdateSight(T4::engine::actor_s* self);
 
-		// --- AI limit phase 8, groupe E (actor_threat / actor_turret) ---------------
+		// --- AI limit (actor_threat / actor_turret) -------------------------------
 		// @modified — loc_4E31E0 / CoD4 Actor_FlagEnemyUnattackable. Via T4M::Actor_FlagEnemyUnattackable_Wrapper.
 		void                    Actor_FlagEnemyUnattackable(T4::engine::actor_s* self);
 
@@ -454,24 +434,18 @@ void Actor_EntInfo(T4::engine::gentity_s* self, float* source);
 } // namespace T4_Reconstructed
 
 // ═════════════════════════════════════════════════════════════════════════════
-// namespace T4M — T4M-only code
-//   Helpers that T4M calls (not detoured), T4M C++ reconstructions with
-//   extended behavior, T4M inventions (debug dumps), and naked __usercall
-//   wrappers. No vanilla engine code lives here.
+// namespace T4M — T4M-only code: helpers, extended reconstructions, inventions, usercall wrappers
 // ═════════════════════════════════════════════════════════════════════════════
 namespace T4M
 {
 	extern "C"
 	{
 		// ── @faithful helpers (not detoured) ───────────────────────────────────
-		// Suffix appended to the console version line: " -ai:64" / " -ai:FAILED" /
-		// Identifies the loaded DLL and what its AI patch did with it. Never null.
+		// Suffix of the console version line: " -ai:64" / " -ai:FAILED". Never null.
 		const char* AiLimitStatusTag();
 
-		// ── AI limit phase 8: per-sentient arrays moved out of actor_s ─────────
-		// (PatchT4MAM_ActorSentientInfo.cpp, R&D analysis/actor_sentientinfo_sidetable.md)
-		// actor_s::sentientInfo[36] / vis_blockers[36] are indexed by sentient index and
-		// overflow past 36. Every vanilla reader/writer is reconstructed to go through these.
+		// ── AI limit: per-sentient arrays moved out of actor_s (PatchT4MAM_ActorSentientInfo.cpp) ──
+		// Every vanilla reader/writer goes through these.
 		T4::engine::sentient_info_t* Actor_SentientInfo(T4::engine::actor_s* actor, int sentientIndex);
 		unsigned short*              Actor_VisBlocker(T4::engine::actor_s* actor, int sentientIndex);
 		// Row reset for a freshly allocated / restored actor (vanilla memsets the arrays).
@@ -486,7 +460,7 @@ namespace T4M
 		// @wrapper — usercall(localClientNum@edi, entityIndex@ecx) → T4_Reconstructed::CG_CompassUpdateActorInfo.
 		void                         CG_CompassUpdateActorInfo_Wrapper();
 
-		// ── AI limit phase 8.2 wrappers (PatchT4MAM_SentientInfo_*.cpp) ────────
+		// ── AI limit wrappers (PatchT4MAM_SentientInfo_*.cpp) ──────────────────
 		// @wrapper — usercall(index@eax, pTo@edx, pFrom@esi) → T4_Reconstructed::SentientInfo_Copy.
 		void                         SentientInfo_Copy_Wrapper();
 
@@ -647,13 +621,12 @@ namespace T4M
 			int tag;                    // tag_ik_hand_left
 			int gun;                    // stats slot
 		};
-		// Left-hand IK of actors (plan_ai_left_hand_ik.md): true = DObjCalcSkel(job->pass1),
-		// HandIK_Solve, then DObjCalcSkel of the full set.
+		// Left-hand IK of actors: true = DObjCalcSkel(job->pass1), HandIK_Solve, then DObjCalcSkel of the full set.
 		bool HandIK_Prepare(const T4::engine::cpose_t* pose, T4::engine::DObj_s* obj, const int* partBits, const int* before, HandIKJob* job);
 		void HandIK_Solve(T4::engine::DObj_s* obj, const HandIKJob* job);
-		// Weapon sling (plan_weapon_sling_physics.md); `before` = skel bits before the first DObjCalcSkel.
+		// Weapon sling; `before` = skel bits before the first DObjCalcSkel.
 		void Sling_PostSkel(T4::engine::DObj_s* obj, const T4::engine::cpose_t* pose, const int* before);
-		// Wristwatch hands of the view model (plan_viewmodel_watch.md).
+		// Wristwatch hands of the view model.
 		void Watch_PostSkel(T4::engine::DObj_s* obj, const T4::engine::cpose_t* pose, const int* before);
 		// clipFollowTag of the view weapon turned by its hidden clipHideTag<N>Follow angles (PatchT4MAM_ClipHideTags.cpp).
 		void ClipFollow_PostSkel(T4::engine::DObj_s* obj, const T4::engine::cpose_t* pose, const int* before);
@@ -729,15 +702,14 @@ namespace T4M
 	constexpr int VM_ANIM_RELOAD_START_EMPTY = 0x23;
 	constexpr int VM_SLOT_RELOAD_START_EMPTY = 0x28;
 
-	// Anim variants (plans/plan_weapon_anim_variants.md): variant k plays tree slot
-	// VM_SLOT_VARIANT_BASE + k; a reload variant chosen by pmove is the vm-anim code
-	// VM_ANIM_VARIANT_BASE + k (weapAnim index is 9 bits). Tree capacity is an imm8.
+	// Anim variants: variant k plays tree slot VM_SLOT_VARIANT_BASE + k; a reload variant chosen by pmove is the vm-anim
+	// code VM_ANIM_VARIANT_BASE + k (weapAnim index is 9 bits). Tree capacity is an imm8.
 	constexpr int VM_SLOT_VARIANT_BASE = 0x29;
 	constexpr int VM_ANIM_VARIANT_BASE = 0x40;
 	constexpr int VM_SLOT_COUNT        = VM_SLOT_VARIANT_BASE + T4::engine::WEAPON_ANIM_VARIANT_COUNT;
 	static_assert(VM_SLOT_COUNT <= 0x7F && VM_ANIM_VARIANT_BASE + T4::engine::WEAPON_ANIM_VARIANT_COUNT <= 0x1FF, "vm slot / code range");
 
-	// ── Bones per DObj 128 -> 200 (plans/plan_bone_limit_assembly_increase.md) — @new ──
+	// ── Bones per DObj 128 -> 200 — @new ─────────────────────────────────────
 	// Bone masks are 256 bits: words 0-3 stay in DObj_s, words 4-7 live in DObjExt.
 	// Words 4-7 are only touched when the DObj has more than 128 bones.
 	constexpr int DOBJ_MAX_BONES = 200;
@@ -849,9 +821,7 @@ extern dvar_t* ai_sentinel_check;
 extern dvar_t* friendlyNameHealthColorAll;
 extern dvar_t* friendlyNameHealthColorPow;
 extern dvar_t* friendlyNameHealthColorRedAt;
-// Ramp stops, evenly spaced over [friendlyNameHealthColorRedAt, 100%] — NOT the
-// health percentages the names suggest. 100% is the snapshot of
-// friendlyNameFontColor, not a dvar.
+// Ramp stops below 100%, evenly spaced over [friendlyNameHealthColorRedAt, 100%]: not the percentages of their names.
 extern dvar_t* friendlyNameHealthColor75;
 extern dvar_t* friendlyNameHealthColor50;
 extern dvar_t* friendlyNameHealthColor25;

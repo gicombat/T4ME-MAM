@@ -1,14 +1,9 @@
 // ==========================================================
 // T4M project
 //
-// Purpose: Sys_Error (sub_5FE8C0) reconstruction so a fatal error raised off the main
-//          thread still reaches the user.
-//
-//   Vanilla suspends every other engine thread, then reports through the console window.
-//   That window belongs to the thread that created it (the main thread). When Sys_Error
-//   runs on another thread - the database thread's Com_Error handler (loc_59AC30) calls it -
-//   ShowWindow / EM_REPLACESEL wait forever on the suspended main thread: the game freezes
-//   and the error is never shown.
+// Purpose: Sys_Error (sub_5FE8C0) reconstructed so a fatal error raised off the main thread reaches the user.
+//          Vanilla suspends the other threads, then writes to the console window owned by the main thread:
+//          from the database thread (Com_Error handler loc_59AC30) it waits forever, with no message.
 // ==========================================================
 
 #include "StdInc.h"
@@ -16,9 +11,8 @@
 
 using namespace T4::engine;
 
-// @modified - sub_5FE8C0 (Sys_Error). When the console window belongs to another thread,
-// skip it and report through the message box only, then terminate: there is no window of
-// ours to pump, and exit() could block on locks held by the suspended threads.
+// @modified — sub_5FE8C0 Sys_Error. Console window owned by another thread: message box only, then terminate (exit()
+// could block on locks held by the suspended threads).
 void __cdecl T4M::Sys_Error(const char* fmt, ...)
 {
 	char string[0x1000];

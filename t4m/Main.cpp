@@ -126,9 +126,8 @@ bool __stdcall DllMain(HMODULE hModule, DWORD dwReason, LPVOID lpReserved)
 {
 	if (dwReason == DLL_PROCESS_ATTACH)
 	{
-		// T4M must stay inert under the WaW mod tools (sp_tool.exe / mp_tool.exe):
-		// they load this DLL but are not the game. Checked BEFORE the 0x401000 sig
-		// read so neither activation nor the "incompatible exe" MessageBox fires there.
+		// T4M stays inert under the WaW mod tools (sp_tool.exe / mp_tool.exe), which load this DLL. Checked before the
+		// 0x401000 signature read, so the "incompatible exe" MessageBox does not fire there.
 		if (T4M::IsModToolProcess())
 			return true;
 

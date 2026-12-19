@@ -1,6 +1,6 @@
 // Use radius of trigger_use / weapons / usable entities: sub_561540 offers one when the eye is within 72 of its centre,
 // read from dword_83DAA8, a constant shared by ~15 functions. Its operand points at trigger_useRadius instead (default 72 =
-// vanilla; CoD3 used 100). R&D memory/waw-trigger-use-72-radius.md
+// vanilla; CoD3 used 100).
 #include "StdInc.h"
 #include "T4.h"
 #include "MemoryMgr.h"

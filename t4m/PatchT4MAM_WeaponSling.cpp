@@ -2,9 +2,8 @@
 // T4M project
 //
 // Component: clientdll
-// Purpose: Simulated weapon sling. Bones j_sling_0..N of any model in a DObj are
-//          driven by a Verlet chain pinned at both ends, written into the skel
-//          right after DObjCalcSkel. Plan: plans/plan_weapon_sling_physics.md
+// Purpose: Simulated weapon sling. Bones j_sling_0..N of any model in a DObj are driven by a Verlet chain
+//          pinned at both ends, written into the skel right after DObjCalcSkel.
 // ==========================================================
 
 #include "StdInc.h"
